@@ -19,7 +19,9 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(appControllerProvider);
     final controller = ref.read(appControllerProvider.notifier);
-    final items = _selectedCategory == 'all' ? state.shopCatalog : state.shopCatalog.where((e) => e.category == _selectedCategory).toList();
+    final items = _selectedCategory == 'all'
+        ? state.shopCatalog
+        : state.shopCatalog.where((e) => e.category == _selectedCategory).toList();
 
     return Scaffold(
       body: SafeArea(
@@ -32,11 +34,30 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text('小屋商店', style: Theme.of(context).textTheme.headlineSmall),
-                  Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: AppTheme.honeyGold.withOpacity(0.35), borderRadius: BorderRadius.circular(18)), child: Text('🪙 ${state.self.coins}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppTheme.honeyGold.withOpacity(0.35),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Text('🪙 ${state.self.coins}',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
-              SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [_catChip('all', '全部'), _catChip('staple', '日常口粮'), _catChip('snack', '加餐零食'), _catChip('toy', '玩具'), _catChip('decor', '小屋装扮')])),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _catChip('all', '全部'),
+                    _catChip('staple', '日常口粮'),
+                    _catChip('snack', '加餐零食'),
+                    _catChip('toy', '玩具'),
+                    _catChip('decor', '小屋装扮'),
+                  ],
+                ),
+              ),
               const SizedBox(height: 12),
               Expanded(
                 child: ListView.separated(
@@ -50,38 +71,60 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                         padding: const EdgeInsets.all(14),
                         child: Row(
                           children: [
-                            CircleAvatar(radius: 24, backgroundColor: AppTheme.linenWall, child: Text(_emojiFor(item.category), style: const TextStyle(fontSize: 22))),
+                            CircleAvatar(
+                              radius: 24,
+                              backgroundColor: AppTheme.linenWall,
+                              child: Text(_emojiFor(item.category),
+                                  style: const TextStyle(fontSize: 22)),
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row([
-                                    Text(item.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                                    if (inv != null && inv.quantity > 0) ...[
-                                      const SizedBox(width: 8),
-                                      Text(item.category == 'decor' ? (inv.isEquipped ? '已摆放' : '已拥有') : '背包 x${inv.quantity}', style: const TextStyle(fontSize: 11, color: AppTheme.sageGreen, fontWeight: FontWeight.w700)),
+                                  Row(
+                                    children: [
+                                      Text(item.name,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 15)),
+                                      if (inv != null && inv.quantity > 0) ...[
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          item.category == 'decor'
+                                              ? (inv.isEquipped ? '已摆放' : '已拥有')
+                                              : '背包 x${inv.quantity}',
+                                          style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppTheme.sageGreen,
+                                              fontWeight: FontWeight.w700),
+                                        ),
+                                      ],
                                     ],
-                                  ].isEmpty ? const [] : [
-                                    Text(item.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                                    if (inv != null && inv.quantity > 0) ...[
-                                      const SizedBox(width: 8),
-                                      Text(item.category == 'decor' ? (inv.isEquipped ? '已摆放' : '已拥有') : '背包 x${inv.quantity}', style: const TextStyle(fontSize: 11, color: AppTheme.sageGreen, fontWeight: FontWeight.w700)),
-                                    ],
-                                  ]),
+                                  ),
                                   const SizedBox(height: 4),
-                                  Text(item.description, style: const TextStyle(fontSize: 12, color: AppTheme.warmPencilLine)),
+                                  Text(item.description,
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppTheme.warmPencilLine)),
                                 ],
                               ),
                             ),
                             const SizedBox(width: 8),
-                            if (item.category == 'decor' && inv != null && inv.quantity > 0)
-                              OutlinedButton(onPressed: () => controller.toggleEquipDecor(item.id), child: Text(inv.isEquipped ? '收起' : '摆上'))
+                            if (item.category == 'decor' &&
+                                inv != null &&
+                                inv.quantity > 0)
+                              OutlinedButton(
+                                onPressed: () =>
+                                    controller.toggleEquipDecor(item.id),
+                                child: Text(inv.isEquipped ? '收起' : '摆上'),
+                              )
                             else
                               FilledButton(
                                 onPressed: () {
                                   final msg = controller.buyItem(item.id);
-                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(msg)));
                                 },
                                 child: Text('🪙 ${item.price}'),
                               ),
@@ -99,7 +142,14 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
     );
   }
 
-  Widget _catChip(String id, String label) => Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(label), selected: _selectedCategory == id, onSelected: (_) => setState(() => _selectedCategory = id)));
+  Widget _catChip(String id, String label) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: _selectedCategory == id,
+          onSelected: (_) => setState(() => _selectedCategory = id),
+        ),
+      );
 
   InventoryItem? _findInventory(List<InventoryItem> list, String itemId) {
     for (final entry in list) {
@@ -110,11 +160,16 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
 
   String _emojiFor(String category) {
     switch (category) {
-      case 'staple': return '🥣';
-      case 'snack': return '🐟';
-      case 'toy': return '🪶';
-      case 'decor': return '🪴';
-      default: return '🎁';
+      case 'staple':
+        return '🥣';
+      case 'snack':
+        return '🐟';
+      case 'toy':
+        return '🪶';
+      case 'decor':
+        return '🪴';
+      default:
+        return '🎁';
     }
   }
 }
