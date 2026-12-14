@@ -1,0 +1,62 @@
+package store
+
+import (
+	"errors"
+	"time"
+
+	"github.com/wynxing/meow-focus/server/internal/domain"
+)
+
+var (
+	ErrNotFound          = errors.New("not found")
+	ErrInvalidInput      = errors.New("invalid input")
+	ErrAlreadyPaired     = errors.New("couple already paired")
+	ErrNotPaired         = errors.New("user has no active couple or cat")
+	ErrInsufficientCoins = errors.New("insufficient coins")
+	ErrInsufficientItem  = errors.New("insufficient inventory item")
+	ErrCatAlreadyFull    = errors.New("cat is already full")
+	ErrNudgeCooldown     = errors.New("nudge is on cooldown")
+	ErrForbidden         = errors.New("forbidden")
+)
+
+type FeedResult struct {
+	Cat       domain.Cat        `json:"cat"`
+	Log       domain.FeedingLog `json:"log"`
+	ActualExp int               `json:"actual_exp"`
+	Refunded  bool              `json:"refunded"`
+	Message   string            `json:"message"`
+}
+
+type PetResult struct {
+	Cat         domain.Cat `json:"cat"`
+	MoodAdded   int        `json:"mood_added"`
+	PetsLeftDay int        `json:"pets_left_today"`
+}
+
+type Store interface {
+	LoginOrCreateUser(nickname string) (domain.User, error)
+	GetUser(userID int64) (domain.User, error)
+
+	AdoptAndCreateCouple(userID int64, catName, breed string) (domain.Couple, domain.Cat, error)
+	PairByInviteCode(userID int64, inviteCode string) (domain.Couple, domain.Cat, error)
+	RequestUnbind(userID int64, immediate bool) (domain.Couple, error)
+	GetCoupleDashboard(userID int64) (domain.CoupleDashboard, error)
+	GetCoupleIDForUser(userID int64) (int64, bool)
+
+	GetCatByUser(userID int64) (domain.Cat, error)
+	FeedCat(userID int64, itemID, note string) (FeedResult, error)
+	PetCat(userID int64) (PetResult, error)
+	NudgePartner(userID int64) (int64, error)
+	ToggleVacation(userID int64, enable bool) (domain.Cat, error)
+
+	StartFocus(userID int64, tag, mode string, targetMinutes int) (domain.FocusSession, error)
+	FinishFocus(userID, sessionID int64, now time.Time) (domain.FocusSession, domain.User, *domain.Cat, error)
+	AbortFocus(userID, sessionID int64) (domain.FocusSession, error)
+
+	ListShopItems() ([]domain.ShopItem, error)
+	ListInventory(userID int64) ([]domain.InventoryItem, error)
+	BuyShopItem(userID int64, itemID string, quantity int) (domain.User, domain.InventoryItem, error)
+	EquipDecor(userID int64, itemID string, equipped bool) (domain.InventoryItem, error)
+
+	TickAllCats(now time.Time) int
+}
