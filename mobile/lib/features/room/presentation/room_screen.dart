@@ -1,15 +1,191 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-class RoomScreen extends StatelessWidget {
+import '../../../../core/assets/asset_manifest.dart';
+import '../../../../core/providers/app_providers.dart';
+import '../../../../core/theme/app_theme.dart';
+import 'widgets/cat_room_stage.dart';
+
+class RoomScreen extends ConsumerWidget {
   const RoomScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(appControllerProvider);
+    final controller = ref.read(appControllerProvider.notifier);
+
+    return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: Text('2.5D 治愈小屋首页（猫咪舞台 / 饱腹度 / 喂食黑板占位）'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.9),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [BoxShadow(color: AppTheme.lavenderShadow.withOpacity(0.45), blurRadius: 12, offset: const Offset(0, 4))],
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(radius: 17, backgroundColor: AppTheme.dustyPeach.withOpacity(0.25), child: const Text('🐱')),
+                    const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Icon(Icons.favorite_rounded, color: AppTheme.dustyPeach, size: 16)),
+                    CircleAvatar(radius: 17, backgroundColor: AppTheme.sageGreen.withOpacity(0.3), child: const Text('🐾')),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${state.cat.name} · ${state.cat.stageLabel} Lv.${state.cat.level}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.cocoaText)),
+                          Row(
+                            children: [
+                              if (state.partner.isFocusingNow)
+                                Container(width: 7, height: 7, margin: const EdgeInsets.only(right: 5), decoration: const BoxDecoration(color: AppTheme.sageGreen, shape: BoxShape.circle)),
+                              Text('TA 今日专注 ${state.partner.todayFocusMinutes}m', style: const TextStyle(fontSize: 11, color: AppTheme.warmPencilLine)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: controller.toggleLighting,
+                      tooltip: '切换昼夜氛围',
+                      icon: Icon(state.lightingMode == RoomLightingMode.night ? Icons.nights_stay_rounded : Icons.wb_sunny_rounded, size: 20, color: AppTheme.cocoaText),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(color: AppTheme.honeyGold.withOpacity(0.35), borderRadius: BorderRadius.circular(16)),
+                      child: Row(children: [const Text('🪙', style: TextStyle(fontSize: 13)), const SizedBox(width: 4), Text('${state.self.coins}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.cocoaText))]),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: _StatPill(icon: Icons.set_meal_rounded, label: '饱腹度', value: state.cat.satiety, barColor: AppTheme.dustyPeach)),
+                  const SizedBox(width: 12),
+                  Expanded(child: _StatPill(icon: Icons.favorite_rounded, label: '心情', value: state.cat.mood, barColor: AppTheme.honeyGold)),
+                ],
+              ),
+              Expanded(
+                child: Center(
+                  child: CatRoomStage(
+                    cat: state.cat,
+                    actionState: state.currentCatAction,
+                    lightingMode: state.lightingMode,
+                    latestNote: state.latestNote,
+                    showStarryWall: state.isDecorEquipped('decor_starry_wall'),
+                    onTapCat: () {
+                      final msg = controller.petCat();
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                    },
+                    onTapBowl: () => _openFeedSheet(context, ref),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: FilledButton.icon(
+                      onPressed: () => context.go('/focus'),
+                      style: FilledButton.styleFrom(backgroundColor: AppTheme.dustyPeach, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+                      icon: const Icon(Icons.hourglass_bottom_rounded),
+                      label: const Text('开始专注', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openFeedSheet(context, ref),
+                      style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withOpacity(0.9), foregroundColor: AppTheme.cocoaText, side: BorderSide(color: AppTheme.toastedOak.withOpacity(0.5)), padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+                      icon: const Icon(Icons.rice_bowl_rounded, size: 20),
+                      label: const Text('喂食', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  void _openFeedSheet(BuildContext context, WidgetRef ref) {
+    final state = ref.read(appControllerProvider);
+    final foodItems = state.inventory.where((e) => (e.category == 'staple' || e.category == 'snack') && e.quantity > 0).toList();
+    final noteCtrl = TextEditingController();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.creamPaper,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: MediaQuery.of(ctx).viewInsets.bottom + 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('选择共享背包食物投喂', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppTheme.cocoaText)),
+            const SizedBox(height: 12),
+            TextField(controller: noteCtrl, maxLength: 20, decoration: InputDecoration(hintText: '顺手给 TA 留句小黑板便签（选填）', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
+            const SizedBox(height: 8),
+            if (foodItems.isEmpty)
+              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('共享背包空了，先去商店买点口粮吧'))
+            else
+              ...foodItems.map((item) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(backgroundColor: AppTheme.linenWall, child: Text('🐟')),
+                    title: Text('${item.itemName} (库存 ${item.quantity})'),
+                    trailing: FilledButton(
+                      onPressed: () {
+                        final msg = ref.read(appControllerProvider.notifier).feedCat(item.itemId, noteCtrl.text);
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                      },
+                      child: const Text('投喂'),
+                    ),
+                  )),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatPill extends StatelessWidget {
+  const _StatPill({required this.icon, required this.label, required this.value, required this.barColor});
+  final IconData icon;
+  final String label;
+  final int value;
+  final Color barColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(color: Colors.white.withOpacity(0.88), borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: AppTheme.lavenderShadow.withOpacity(0.35), blurRadius: 8, offset: const Offset(0, 3))]),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: barColor),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)), Text('$value%', style: const TextStyle(fontSize: 11, color: AppTheme.warmPencilLine))]),
+                const SizedBox(height: 5),
+                ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: value / 100, minHeight: 7, backgroundColor: AppTheme.linenWall, valueColor: AlwaysStoppedAnimation(barColor))),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
