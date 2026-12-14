@@ -14,26 +14,28 @@ import (
 	apphttp "github.com/wynxing/meow-focus/server/internal/http"
 	"github.com/wynxing/meow-focus/server/internal/jobs"
 	"github.com/wynxing/meow-focus/server/internal/realtime"
+	"github.com/wynxing/meow-focus/server/internal/store"
 )
 
 func main() {
 	cfg := config.Load()
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
+	st := store.NewMemoryStore()
 	hub := realtime.NewHub(logger)
-	router := apphttp.NewRouter(logger, hub)
+	router := apphttp.NewRouter(logger, st, hub)
 
 	srv := &http.Server{
 		Addr:         cfg.ServerAddr,
 		Handler:      router,
 		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
+		WriteTimeout: 0,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	go jobs.RunHungerTicker(ctx, logger)
+	go jobs.RunHungerTicker(ctx, logger, st)
 
 	go func() {
 		logger.Info("meow-focus server starting", "addr", cfg.ServerAddr)
