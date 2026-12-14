@@ -128,7 +128,7 @@ func (m *MemoryStore) AdoptAndCreateCouple(userID int64, catName, breed string) 
 	now := time.Now().UTC()
 	code := fmt.Sprintf("MEOW%02d", m.nextCoupleID%100)
 	for _, exists := m.inviteIndex[code]; exists; _, exists = m.inviteIndex[code] {
-		code = fmt.Sprintf("CAT%03d", (m.nextCoupleID*7+len(m.inviteIndex))%1000)
+		code = fmt.Sprintf("CAT%03d", (m.nextCoupleID*7+int64(len(m.inviteIndex)))%1000)
 	}
 
 	cp := &domain.Couple{
