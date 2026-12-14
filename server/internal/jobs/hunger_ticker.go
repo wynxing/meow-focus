@@ -4,10 +4,11 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/wynxing/meow-focus/server/internal/store"
 )
 
-// RunHungerTicker periodically applies natural satiety decay (-3/hour) and unbind cooldown checks.
-func RunHungerTicker(ctx context.Context, logger *slog.Logger) {
+func RunHungerTicker(ctx context.Context, logger *slog.Logger, st store.Store) {
 	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
 
@@ -15,8 +16,11 @@ func RunHungerTicker(ctx context.Context, logger *slog.Logger) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			logger.Debug("hunger ticker heartbeat")
+		case now := <-ticker.C:
+			updated := st.TickAllCats(now.UTC())
+			if updated > 0 {
+				logger.Info("hunger ticker updated cats", "count", updated)
+			}
 		}
 	}
 }
