@@ -42,3 +42,4 @@ flutter run
 
 - [产品需求文档 PRD v1.1](docs/PRD.md)
 - [技术架构与目录约定](docs/ARCHITECTURE.md)
+- [美术风格与生产规范指南（暂定稿 v0.1）](docs/ART_STYLE_GUIDE.md)
