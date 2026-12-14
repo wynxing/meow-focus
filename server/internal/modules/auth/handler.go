@@ -1,11 +1,40 @@
 package auth
 
-import "net/http"
+import (
+	"net/http"
 
-func RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/auth/login", notImplemented)
-}
+	"github.com/wynxing/meow-focus/server/internal/httpx"
+	"github.com/wynxing/meow-focus/server/internal/store"
+)
 
-func notImplemented(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
+func RegisterRoutes(mux *http.ServeMux, st store.Store) {
+	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Nickname string `json:"nickname"`
+		}
+		if err := httpx.DecodeJSON(r, &req); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		user, err := st.LoginOrCreateUser(req.Nickname)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": user})
+	})
+
+	mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		userID, err := httpx.RequireUserID(r)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		user, err := st.GetUser(userID)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": user})
+	})
 }
