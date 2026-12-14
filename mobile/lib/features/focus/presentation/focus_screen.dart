@@ -1,14 +1,94 @@
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class FocusScreen extends StatelessWidget {
+import '../../../core/providers/app_providers.dart';
+import '../../../core/theme/app_theme.dart';
+
+class FocusScreen extends ConsumerWidget {
   const FocusScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appState = ref.watch(appControllerProvider);
+    final timerState = ref.watch(focusTimerProvider);
+    final timerCtrl = ref.read(focusTimerProvider.notifier);
+    final appCtrl = ref.read(appControllerProvider.notifier);
+    final mins = (timerState.remainingSeconds ~/ 60).toString().padLeft(2, '0');
+    final secs = (timerState.remainingSeconds % 60).toString().padLeft(2, '0');
+
+    return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: Text('番茄钟专注页（倒计时 / 白噪音 / 双人同频状态占位）'),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(color: appState.partner.isFocusingNow ? AppTheme.sageGreen.withOpacity(0.24) : Colors.white.withOpacity(0.85), borderRadius: BorderRadius.circular(20)),
+                child: Row(
+                  children: [
+                    Icon(appState.partner.isFocusingNow ? Icons.people_alt_rounded : Icons.hourglass_empty_rounded, color: AppTheme.cocoaText, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(appState.partner.isFocusingNow ? '${appState.partner.nickname} 正在专注中，现在一起学可享 1.5 倍金币' : '猫猫正在陪你准备专注（每25分钟消耗12饱腹度）', style: const TextStyle(fontSize: 13))),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(0.92), border: Border.all(color: AppTheme.dustyPeach.withOpacity(0.6), width: 6), boxShadow: [BoxShadow(color: AppTheme.lavenderShadow.withOpacity(0.45), blurRadius: 18, offset: const Offset(0, 6))]),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(timerState.isRunning ? '🐾 陪学中' : timerState.selectedTag, style: const TextStyle(fontSize: 14, color: AppTheme.warmPencilLine)),
+                    const SizedBox(height: 8),
+                    Text('$mins:$secs', style: const TextStyle(fontSize: 46, fontWeight: FontWeight.w700, color: AppTheme.cocoaText, fontFeatures: [FontFeature.tabularFigures()])),
+                    const SizedBox(height: 6),
+                    Text('预计可得 ${timerState.targetMinutes} 金币', style: const TextStyle(fontSize: 12, color: AppTheme.warmPencilLine)),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Wrap(spacing: 10, children: [15, 25, 45, 60].map((m) => ChoiceChip(label: Text('${m}m'), selected: timerState.targetMinutes == m, onSelected: (_) => timerCtrl.selectPreset(m))).toList()),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, children: ['关闭', '雨声', '壁炉', '猫呼噜'].map((noise) => FilterChip(label: Text('白噪音:$noise', style: const TextStyle(fontSize: 12)), selected: timerState.selectedNoise == noise, onSelected: (_) => timerCtrl.selectNoise(noise))).toList()),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: timerState.isRunning
+                          ? () {
+                              timerCtrl.abort();
+                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已提前结束专注，本次不扣猫咪额外饱腹度')));
+                            }
+                          : () => timerCtrl.start(() {
+                                final msg = appCtrl.completeFocusSession(minutes: timerState.targetMinutes, dualSync: appState.partner.isFocusingNow);
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                              }),
+                      style: FilledButton.styleFrom(backgroundColor: timerState.isRunning ? AppTheme.warmPencilLine : AppTheme.dustyPeach, padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+                      icon: Icon(timerState.isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded),
+                      label: Text(timerState.isRunning ? '放弃本次专注' : '开始番茄钟', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  if (!timerState.isRunning) ...[
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      onPressed: () {
+                        final msg = appCtrl.completeFocusSession(minutes: timerState.targetMinutes, dualSync: appState.partner.isFocusingNow);
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                      },
+                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+                      child: const Text('快速结算演示'),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
