@@ -1,0 +1,78 @@
+import 'package:flutter/material.dart';
+
+enum CatActionState {
+  idleNap,
+  walk,
+  eat,
+  happyPet,
+  hungryBox,
+  studyCompanion,
+}
+
+enum RoomLightingMode { day, night }
+
+class VisualSlotSpec {
+  const VisualSlotSpec({
+    required this.key,
+    required this.label,
+    this.imageAsset,
+    this.riveAsset,
+  });
+
+  final String key;
+  final String label;
+  final String? imageAsset;
+  final String? riveAsset;
+
+  bool get hasExternalAsset => imageAsset != null || riveAsset != null;
+}
+
+class AssetManifest {
+  static const Map<CatActionState, VisualSlotSpec> catSlots = {
+    CatActionState.idleNap: VisualSlotSpec(key: 'cat_idle_nap', label: '打盹待机'),
+    CatActionState.walk: VisualSlotSpec(key: 'cat_walk', label: '迈步走动'),
+    CatActionState.eat: VisualSlotSpec(key: 'cat_eat', label: '低头干饭'),
+    CatActionState.happyPet: VisualSlotSpec(key: 'cat_happy_pet', label: '蹭手撒娇'),
+    CatActionState.hungryBox: VisualSlotSpec(key: 'cat_hungry_box', label: '饿肚肚钻纸箱'),
+    CatActionState.studyCompanion: VisualSlotSpec(key: 'cat_study', label: '趴桌陪学'),
+  };
+
+  static const Map<String, VisualSlotSpec> decorSlots = {
+    'decor_sunflower_bed': VisualSlotSpec(key: 'decor_sunflower_bed', label: '太阳花猫窝'),
+    'decor_window': VisualSlotSpec(key: 'decor_window', label: '晴天落地窗'),
+    'decor_starry_wall': VisualSlotSpec(key: 'decor_starry_wall', label: '星空壁纸'),
+    'toy_feather': VisualSlotSpec(key: 'toy_feather', label: '羽毛逗猫棒'),
+  };
+
+  static Color breedCoatColor(String breed) {
+    switch (breed) {
+      case 'calico':
+        return const Color(0xFFF3ECE1);
+      case 'ragdoll':
+        return const Color(0xFFF7F2EA);
+      case 'british_shorthair':
+        return const Color(0xFFB7BEC7);
+      case 'siamese':
+        return const Color(0xFFE7D8C3);
+      case 'orange':
+      default:
+        return const Color(0xFFE9A970);
+    }
+  }
+
+  static String breedDisplayName(String breed) {
+    switch (breed) {
+      case 'calico':
+        return '三花猫';
+      case 'ragdoll':
+        return '布偶猫';
+      case 'british_shorthair':
+        return '英国短毛猫';
+      case 'siamese':
+        return '暹罗猫';
+      case 'orange':
+      default:
+        return '中华田园橘猫';
+    }
+  }
+}
