@@ -418,18 +418,50 @@ void main() {
         nickname: '小橘',
         authToken: 'tok_1',
         userId: 1,
-        isOnline: false,
+        isOnline: true,
         showWelcomeGuide: false,
       ),
     );
-    final controller = AppController(storage: storage);
-    addTearDown(controller.dispose);
-    controller.state = controller.state.copyWith(
-      isOnline: true,
-      isPaired: false,
-      inviteCode: '',
-      cat: AppController.emptyCat,
+    final client = ApiClient();
+    client.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path == '/auth/me') {
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'user': {'id': 1, 'nickname': '小橘', 'coins': 50}},
+            ));
+            return;
+          }
+          if (options.path == '/couples/dashboard') {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                response: Response(
+                  requestOptions: options,
+                  statusCode: 422,
+                  data: {'error': 'user has no active couple or cat'},
+                ),
+                type: DioExceptionType.badResponse,
+              ),
+            );
+            return;
+          }
+          if (options.path == '/shop/items') {
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'items': [], 'inventory': []},
+            ));
+            return;
+          }
+          handler.reject(DioException(requestOptions: options, type: DioExceptionType.connectionError));
+        },
+      ),
     );
+    final controller = AppController(apiClient: client, storage: storage);
+    addTearDown(controller.dispose);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -440,6 +472,7 @@ void main() {
         child: const MeowFocusApp(),
       ),
     );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
     expect(controller.state.hasAdoptedCat, isFalse);
