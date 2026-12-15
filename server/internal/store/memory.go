@@ -225,8 +225,12 @@ func (m *MemoryStore) RequestUnbind(userID int64, immediate bool) (domain.Couple
 	}
 
 	now := time.Now().UTC()
-	if immediate || (cp.Status == "cooling" && cp.UnbindRequestedBy != nil && *cp.UnbindRequestedBy != userID) {
+	expired := cp.Status == "cooling" && cp.UnbindEffectiveAt != nil && !now.Before(*cp.UnbindEffectiveAt)
+	if immediate || expired || (cp.Status == "cooling" && cp.UnbindRequestedBy != nil && *cp.UnbindRequestedBy != userID) {
 		m.archiveCoupleLocked(cp)
+		return *cp, nil
+	}
+	if cp.Status == "cooling" {
 		return *cp, nil
 	}
 
@@ -234,6 +238,28 @@ func (m *MemoryStore) RequestUnbind(userID int64, immediate bool) (domain.Couple
 	cp.Status = "cooling"
 	cp.UnbindRequestedBy = &userID
 	cp.UnbindEffectiveAt = &effectiveAt
+	return *cp, nil
+}
+
+func (m *MemoryStore) CancelUnbind(userID int64) (domain.Couple, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cp, _, err := m.activeCoupleLocked(userID)
+	if err != nil {
+		return domain.Couple{}, err
+	}
+	if cp.Status != "cooling" {
+		return domain.Couple{}, ErrNotCooling
+	}
+	now := time.Now().UTC()
+	if cp.UnbindEffectiveAt != nil && !now.Before(*cp.UnbindEffectiveAt) {
+		m.archiveCoupleLocked(cp)
+		return domain.Couple{}, ErrNotCooling
+	}
+	cp.Status = "active"
+	cp.UnbindRequestedBy = nil
+	cp.UnbindEffectiveAt = nil
 	return *cp, nil
 }
 
@@ -254,25 +280,26 @@ func (m *MemoryStore) GetCoupleDashboard(userID int64) (domain.CoupleDashboard, 
 	selfSummary := m.buildSummaryLocked(selfUser)
 
 	var partnerSummary *domain.PartnerSummary
-	var partnerID int64
 	if cp.UserAID == userID && cp.UserBID != nil {
-		partnerID = *cp.UserBID
+		if p, ok := m.users[*cp.UserBID]; ok {
+			m.ensureDailyResetLocked(p, now)
+			s := m.buildSummaryLocked(p)
+			partnerSummary = &s
+		}
 	} else if cp.UserBID != nil && *cp.UserBID == userID {
-		partnerID = cp.UserAID
-	}
-	if partnerID != 0 {
-		pu := m.users[partnerID]
-		m.ensureDailyResetLocked(pu, now)
-		ps := m.buildSummaryLocked(pu)
-		partnerSummary = &ps
+		if p, ok := m.users[cp.UserAID]; ok {
+			m.ensureDailyResetLocked(p, now)
+			s := m.buildSummaryLocked(p)
+			partnerSummary = &s
+		}
 	}
 
 	logs := m.feedingLogs[cp.ID]
-	var latest *domain.FeedingLog
-	recent := make([]domain.FeedingLog, 0, len(logs))
+	recent := make([]domain.FeedingLog, 0, 10)
 	for i := len(logs) - 1; i >= 0 && len(recent) < 10; i-- {
 		recent = append(recent, logs[i])
 	}
+	var latest *domain.FeedingLog
 	if len(recent) > 0 {
 		l := recent[0]
 		latest = &l
@@ -411,7 +438,7 @@ func (m *MemoryStore) PetCat(userID int64) (PetResult, error) {
 		Cat:         *cat,
 		MoodAdded:   moodAdded,
 		PetsLeftDay: domain.MaxPetsPerDay - u.DailyPetCount,
-	}, nil
+	}
 }
 
 func (m *MemoryStore) NudgePartner(userID int64) (int64, error) {
@@ -476,6 +503,14 @@ func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes i
 		}
 	}
 
+	now := time.Now().UTC()
+	for _, prev := range m.focusSessions {
+		if prev.UserID == userID && prev.Status == "running" {
+			prev.Status = "aborted"
+			prev.EndedAt = &now
+		}
+	}
+
 	sess := &domain.FocusSession{
 		ID:            m.nextFocusID,
 		UserID:        userID,
@@ -484,7 +519,7 @@ func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes i
 		Mode:          mode,
 		TargetMinutes: targetMinutes,
 		Status:        "running",
-		StartedAt:     time.Now().UTC(),
+		StartedAt:     now,
 	}
 	m.nextFocusID++
 	m.focusSessions[sess.ID] = sess
@@ -614,11 +649,20 @@ func (m *MemoryStore) BuyShopItem(userID int64, itemID string, quantity int) (do
 		return domain.User{}, domain.InventoryItem{}, ErrInsufficientCoins
 	}
 
+	isUnique := item.Category == "decor" || item.Category == "toy"
+	invMap := m.inventory[cp.ID]
+	entry := invMap[itemID]
+	if isUnique {
+		if entry != nil && entry.Quantity > 0 {
+			return domain.User{}, domain.InventoryItem{}, ErrAlreadyOwned
+		}
+		quantity = 1
+		totalCost = item.Price
+	}
+
 	now := time.Now().UTC()
 	u.Coins -= totalCost
 
-	invMap := m.inventory[cp.ID]
-	entry := invMap[itemID]
 	if entry == nil {
 		entry = &domain.InventoryItem{
 			CoupleID:    cp.ID,
@@ -626,7 +670,7 @@ func (m *MemoryStore) BuyShopItem(userID int64, itemID string, quantity int) (do
 			ItemName:    item.Name,
 			Category:    item.Category,
 			PurchasedBy: &userID,
-			IsEquipped:  item.Category == "decor",
+			IsEquipped:  isUnique,
 		}
 		invMap[itemID] = entry
 	}
@@ -646,7 +690,7 @@ func (m *MemoryStore) EquipDecor(userID int64, itemID string, equipped bool) (do
 		return domain.InventoryItem{}, err
 	}
 	entry := m.inventory[cp.ID][itemID]
-	if entry == nil || entry.Quantity <= 0 || entry.Category != "decor" {
+	if entry == nil || entry.Quantity <= 0 || (entry.Category != "decor" && entry.Category != "toy") {
 		return domain.InventoryItem{}, ErrNotFound
 	}
 	entry.IsEquipped = equipped
