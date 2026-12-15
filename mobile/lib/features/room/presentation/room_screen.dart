@@ -1,3 +1,5 @@
+// Defer standalone material_ui migration until plugin ecosystem stabilizes.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -24,15 +26,15 @@ class RoomScreen extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.9),
+                  color: Colors.white.withValues(alpha: 0.9),
                   borderRadius: BorderRadius.circular(24),
-                  boxShadow: [BoxShadow(color: AppTheme.lavenderShadow.withOpacity(0.45), blurRadius: 12, offset: const Offset(0, 4))],
+                  boxShadow: [BoxShadow(color: AppTheme.lavenderShadow.withValues(alpha: 0.45), blurRadius: 12, offset: const Offset(0, 4))],
                 ),
                 child: Row(
                   children: [
-                    CircleAvatar(radius: 17, backgroundColor: AppTheme.dustyPeach.withOpacity(0.25), child: const Text('🐱')),
+                    CircleAvatar(radius: 17, backgroundColor: AppTheme.dustyPeach.withValues(alpha: 0.25), child: const Text('🐱')),
                     const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Icon(Icons.favorite_rounded, color: AppTheme.dustyPeach, size: 16)),
-                    CircleAvatar(radius: 17, backgroundColor: AppTheme.sageGreen.withOpacity(0.3), child: const Text('🐾')),
+                    CircleAvatar(radius: 17, backgroundColor: AppTheme.sageGreen.withValues(alpha: 0.3), child: const Text('🐾')),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -56,7 +58,7 @@ class RoomScreen extends ConsumerWidget {
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(color: AppTheme.honeyGold.withOpacity(0.35), borderRadius: BorderRadius.circular(16)),
+                      decoration: BoxDecoration(color: AppTheme.honeyGold.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(16)),
                       child: Row(children: [const Text('🪙', style: TextStyle(fontSize: 13)), const SizedBox(width: 4), Text('${state.self.coins}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.cocoaText))]),
                     ),
                   ],
@@ -102,7 +104,7 @@ class RoomScreen extends ConsumerWidget {
                     flex: 2,
                     child: OutlinedButton.icon(
                       onPressed: () => _openFeedSheet(context, ref),
-                      style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withOpacity(0.9), foregroundColor: AppTheme.cocoaText, side: BorderSide(color: AppTheme.toastedOak.withOpacity(0.5)), padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+                      style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.9), foregroundColor: AppTheme.cocoaText, side: BorderSide(color: AppTheme.toastedOak.withValues(alpha: 0.5)), padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
                       icon: const Icon(Icons.rice_bowl_rounded, size: 20),
                       label: const Text('喂食', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                     ),
@@ -170,7 +172,7 @@ class _StatPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(color: Colors.white.withOpacity(0.88), borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: AppTheme.lavenderShadow.withOpacity(0.35), blurRadius: 8, offset: const Offset(0, 3))]),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.88), borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: AppTheme.lavenderShadow.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 3))]),
       child: Row(
         children: [
           Icon(icon, size: 18, color: barColor),
