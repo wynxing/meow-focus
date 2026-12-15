@@ -11,6 +11,7 @@ import 'package:meow_focus/core/models/app_models.dart';
 import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
 import 'package:meow_focus/core/storage/session_storage.dart';
+import 'package:meow_focus/features/room/presentation/widgets/cat_room_stage.dart';
 import 'package:meow_focus/main.dart';
 
 class _FakeSoundService implements SoundService {
@@ -294,7 +295,7 @@ void main() {
     expect(controller.state.self.nickname, '小橘');
   });
 
-  test('AppController requestUnbind and cancelUnbind sync cooling and active states', () async {
+  test('AppController requestUnbind, cancelUnbind, and 422 reset clear ghost cat', () async {
     var coupleStatus = 'active';
     final storage = InMemorySessionStorage(
       const PersistedSession(
@@ -337,6 +338,20 @@ void main() {
             return;
           }
           if (options.path == '/couples/dashboard') {
+            if (coupleStatus == 'archived') {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  response: Response(
+                    requestOptions: options,
+                    statusCode: 422,
+                    data: {'error': 'user has no active couple or cat'},
+                  ),
+                  type: DioExceptionType.badResponse,
+                ),
+              );
+              return;
+            }
             handler.resolve(Response(
               requestOptions: options,
               statusCode: 200,
@@ -376,6 +391,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(controller.state.isOnline, isTrue);
     expect(controller.state.unbindCooling, isFalse);
+    expect(controller.state.hasAdoptedCat, isTrue);
 
     final unbindMsg = await controller.requestUnbind();
     expect(unbindMsg, contains('冷静期'));
@@ -384,6 +400,53 @@ void main() {
     final cancelMsg = await controller.cancelUnbind();
     expect(cancelMsg, contains('撤销解绑'));
     expect(controller.state.unbindCooling, isFalse);
+
+    // After archival, 422 resets ghost cat and disables room cat interaction
+    coupleStatus = 'archived';
+    final synced = await controller.syncFromServer();
+    expect(synced, isFalse);
+    expect(controller.state.isPaired, isFalse);
+    expect(controller.state.hasAdoptedCat, isFalse);
+    expect(controller.state.cat.id, 0);
+    expect(controller.state.inventory, isEmpty);
+  });
+
+  testWidgets('RoomScreen hides cat stage and feed button when online user has no cat', (tester) async {
+    final storage = InMemorySessionStorage(
+      const PersistedSession(
+        serverUrl: 'http://106.53.215.72:8080/api/v1',
+        nickname: '小橘',
+        authToken: 'tok_1',
+        userId: 1,
+        isOnline: false,
+        showWelcomeGuide: false,
+      ),
+    );
+    final controller = AppController(storage: storage);
+    addTearDown(controller.dispose);
+    controller.state = controller.state.copyWith(
+      isOnline: true,
+      isPaired: false,
+      inviteCode: '',
+      cat: AppController.emptyCat,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          soundServiceProvider.overrideWithValue(_FakeSoundService()),
+          appControllerProvider.overrideWith((_) => controller),
+        ],
+        child: const MeowFocusApp(),
+      ),
+    );
+    await tester.pump();
+
+    expect(controller.state.hasAdoptedCat, isFalse);
+    expect(find.byType(CatRoomStage), findsNothing);
+    expect(find.text('喂食'), findsNothing);
+    expect(find.text('去领养或配对'), findsOneWidget);
+    expect(find.text('去领养'), findsOneWidget);
   });
 
   test('ApiClient maps backend errors to friendly Chinese messages', () {
