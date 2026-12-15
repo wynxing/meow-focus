@@ -49,6 +49,8 @@ class AppViewState {
   final String? lastRealtimeNotice;
   final bool showWelcomeGuide;
 
+  bool get hasAdoptedCat => !isOnline || isPaired || inviteCode.isNotEmpty;
+
   CatActionState get currentCatAction {
     if (cat.satiety <= 0 || cat.visualStatus == 'hiding_box') {
       return CatActionState.hungryBox;
@@ -136,6 +138,19 @@ class AppController extends StateNotifier<AppViewState> {
       unawaited(restoreSession());
     }
   }
+
+  static const CatState emptyCat = CatState(
+    id: 0,
+    name: '等待领养的小猫',
+    breed: 'orange',
+    stage: 1,
+    level: 1,
+    exp: 0,
+    nextLevelExp: 30,
+    satiety: 0,
+    mood: 0,
+    visualStatus: 'energetic',
+  );
 
   final ApiClient apiClient;
   final SessionStorage storage;
@@ -244,8 +259,12 @@ class AppController extends StateNotifier<AppViewState> {
     state = state.copyWith(
       isOnline: true,
       serverUrl: apiClient.baseUrl,
+      cat: emptyCat,
       self: self,
+      inventory: const [],
+      feedLogs: const [],
       isPaired: false,
+      unbindCooling: false,
       inviteCode: '',
       partner: const PartnerSummary(
         userId: 0,
@@ -427,6 +446,7 @@ class AppController extends StateNotifier<AppViewState> {
             )
           : state.self;
       state = state.copyWith(
+        cat: emptyCat,
         self: nextSelf,
         partner: const PartnerSummary(
           userId: 0,
@@ -442,14 +462,17 @@ class AppController extends StateNotifier<AppViewState> {
         inviteCode: '',
         isPaired: false,
         unbindCooling: false,
+        clearActiveFocusSession: true,
       );
     } catch (_) {
       state = state.copyWith(
+        cat: emptyCat,
         inventory: const [],
         feedLogs: const [],
         inviteCode: '',
         isPaired: false,
         unbindCooling: false,
+        clearActiveFocusSession: true,
       );
     }
   }
