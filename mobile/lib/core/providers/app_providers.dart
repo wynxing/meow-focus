@@ -188,6 +188,7 @@ class AppController extends StateNotifier<AppViewState> {
       }
       final uid = (userMap['id'] as num).toInt();
       apiClient.currentUserId = uid;
+      apiClient.authToken = res['token'] as String?;
 
       final self = PartnerSummary(
         userId: uid,
@@ -338,6 +339,7 @@ class AppController extends StateNotifier<AppViewState> {
     _sseSub?.cancel();
     _sseReconnectTimer?.cancel();
     apiClient.currentUserId = null;
+    apiClient.authToken = null;
     state = _initialDemoState();
   }
 

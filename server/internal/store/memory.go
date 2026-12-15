@@ -187,19 +187,25 @@ func (m *MemoryStore) PairByInviteCode(userID int64, inviteCode string) (domain.
 	if _, ok := m.users[userID]; !ok {
 		return domain.Couple{}, domain.Cat{}, ErrNotFound
 	}
-	if cid, ok := m.userCouple[userID]; ok {
-		if cp := m.couples[cid]; cp != nil && cp.Status != "archived" {
-			return domain.Couple{}, domain.Cat{}, ErrAlreadyPaired
-		}
-	}
 
 	coupleID, ok := m.inviteIndex[inviteCode]
 	if !ok {
 		return domain.Couple{}, domain.Cat{}, ErrNotFound
 	}
 	cp := m.couples[coupleID]
-	if cp == nil || cp.Status != "pending" || cp.UserAID == userID {
+	if cp == nil {
+		return domain.Couple{}, domain.Cat{}, ErrNotFound
+	}
+	if cp.UserAID == userID {
+		return domain.Couple{}, domain.Cat{}, ErrSelfPair
+	}
+	if cp.Status != "pending" {
 		return domain.Couple{}, domain.Cat{}, ErrAlreadyPaired
+	}
+	if cid, ok := m.userCouple[userID]; ok {
+		if existing := m.couples[cid]; existing != nil && existing.Status != "archived" {
+			return domain.Couple{}, domain.Cat{}, ErrAlreadyPaired
+		}
 	}
 
 	cp.UserBID = &userID
@@ -501,8 +507,8 @@ func (m *MemoryStore) FinishFocus(userID, sessionID int64, now time.Time) (domai
 	}
 
 	actualMinutes := int(now.Sub(sess.StartedAt) / time.Minute)
-	if actualMinutes <= 0 {
-		actualMinutes = sess.TargetMinutes
+	if actualMinutes < 0 {
+		actualMinutes = 0
 	}
 	if actualMinutes > domain.MaxFocusMinutesOnce {
 		actualMinutes = domain.MaxFocusMinutesOnce

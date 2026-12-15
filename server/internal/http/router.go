@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/wynxing/meow-focus/server/internal/httpx"
 	"github.com/wynxing/meow-focus/server/internal/modules/auth"
@@ -15,7 +16,11 @@ import (
 	"github.com/wynxing/meow-focus/server/internal/store"
 )
 
-func NewRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub) http.Handler {
+func NewRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecret string) http.Handler {
+	return NewRouterWithClock(logger, st, hub, jwtSecret, nil)
+}
+
+func NewRouterWithClock(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecret string, nowFn func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -61,14 +66,14 @@ func NewRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub) http.Hand
 		}
 	})
 
-	auth.RegisterRoutes(mux, st)
+	auth.RegisterRoutes(mux, st, jwtSecret)
 	couple.RegisterRoutes(mux, st, hub)
 	cat.RegisterRoutes(mux, st, hub)
-	focus.RegisterRoutes(mux, st, hub)
+	focus.RegisterRoutes(mux, st, hub, nowFn)
 	shop.RegisterRoutes(mux, st)
 
 	logger.Info("http routes registered")
-	return withCORS(mux)
+	return withCORS(httpx.WithAuthContext(jwtSecret, mux))
 }
 
 func withCORS(next http.Handler) http.Handler {
