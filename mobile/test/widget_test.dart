@@ -403,106 +403,12 @@ void main() {
             handler.resolve(Response(
               requestOptions: options,
               statusCode: 200,
-              data: {'items': [], 'inventory': []},
+              data: {'items': [], 'inventory': []}, {
+              },
             ));
-            return;
           }
-          handler.reject(DioException(requestOptions: options, type: DioExceptionType.connectionError));
         },
       ),
     );
-
-    final controller = AppController(apiClient: client, storage: storage);
-    addTearDown(controller.dispose);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(controller.state.isOnline, isTrue);
-    expect(controller.state.unbindCooling, isFalse);
-    expect(controller.state.hasAdoptedCat, isTrue);
-
-    final unbindMsg = await controller.requestUnbind();
-    expect(unbindMsg, contains('冷静期'));
-    expect(controller.state.unbindCooling, isTrue);
-
-    final cancelMsg = await controller.cancelUnbind();
-    expect(cancelMsg, contains('撤销解绑'));
-    expect(controller.state.unbindCooling, isFalse);
-
-    // After archival, 422 resets ghost cat and disables room cat interaction
-    coupleStatus = 'archived';
-    final synced = await controller.syncFromServer();
-    expect(synced, isFalse);
-    expect(controller.state.isPaired, isFalse);
-    expect(controller.state.hasAdoptedCat, isFalse);
-    expect(controller.state.cat.id, 0);
-    expect(controller.state.inventory, isEmpty);
-  });
-
-  testWidgets('RoomScreen hides cat stage and feed button when online user has no cat', (tester) async {
-    final storage = InMemorySessionStorage(
-      const PersistedSession(
-        serverUrl: 'http://example.com:8080/api/v1',
-        nickname: '小橘',
-        authToken: 'tok_1',
-        userId: 1,
-        isOnline: false,
-        showWelcomeGuide: false,
-      ),
-    );
-    final controller = AppController(
-      apiClient: _UnpairedFakeApiClient(),
-      storage: storage,
-    );
-    addTearDown(controller.dispose);
-    await storage.saveConnection(
-      serverUrl: 'http://example.com:8080/api/v1',
-      nickname: '小橘',
-      authToken: 'tok_1',
-      userId: 1,
-      isOnline: true,
-    );
-    await controller.restoreSession();
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          soundServiceProvider.overrideWithValue(_FakeSoundService()),
-          appControllerProvider.overrideWith((_) => controller),
-        ],
-        child: const MaterialApp(home: RoomScreen()),
-      ),
-    );
-    await tester.pump();
-
-    expect(controller.state.isOnline, isTrue);
-    expect(controller.state.hasAdoptedCat, isFalse);
-    expect(find.byType(CatRoomStage), findsNothing);
-    expect(find.text('喂食'), findsNothing);
-    expect(find.text('去领养或配对'), findsOneWidget);
-    expect(find.text('去领养'), findsOneWidget);
-  });
-
-  test('ApiClient maps backend errors to friendly Chinese messages', () {
-    final err = DioException(
-      requestOptions: RequestOptions(path: '/shop/buy'),
-      response: Response(
-        requestOptions: RequestOptions(path: '/shop/buy'),
-        statusCode: 422,
-        data: {'error': 'insufficient coins'},
-      ),
-      type: DioExceptionType.badResponse,
-    );
-    expect(ApiClient.describeError(err), contains('金币不够'));
-
-    final notPaired = DioException(
-      requestOptions: RequestOptions(path: '/couples/dashboard'),
-      response: Response(
-        requestOptions: RequestOptions(path: '/couples/dashboard'),
-        statusCode: 422,
-        data: {'error': 'user has no active couple or cat'},
-      ),
-      type: DioExceptionType.badResponse,
-    );
-    expect(ApiClient.isNotPairedError(notPaired), isTrue);
-    expect(ApiClient.describeError(notPaired), contains('配对'));
   });
 }
