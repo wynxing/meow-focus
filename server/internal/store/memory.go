@@ -198,7 +198,13 @@ func (m *MemoryStore) PairByInviteCode(userID int64, inviteCode string) (domain.
 		return domain.Couple{}, domain.Cat{}, ErrNotFound
 	}
 	cp := m.couples[coupleID]
-	if cp == nil || cp.Status != "pending" || cp.UserAID == userID {
+	if cp == nil {
+		return domain.Couple{}, domain.Cat{}, ErrNotFound
+	}
+	if cp.UserAID == userID {
+		return domain.Couple{}, domain.Cat{}, ErrSelfPair
+	}
+	if cp.Status != "pending" {
 		return domain.Couple{}, domain.Cat{}, ErrAlreadyPaired
 	}
 
@@ -501,8 +507,8 @@ func (m *MemoryStore) FinishFocus(userID, sessionID int64, now time.Time) (domai
 	}
 
 	actualMinutes := int(now.Sub(sess.StartedAt) / time.Minute)
-	if actualMinutes <= 0 {
-		actualMinutes = sess.TargetMinutes
+	if actualMinutes < 0 {
+		actualMinutes = 0
 	}
 	if actualMinutes > domain.MaxFocusMinutesOnce {
 		actualMinutes = domain.MaxFocusMinutesOnce

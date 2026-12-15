@@ -230,6 +230,22 @@ func (p *PostgresStore) PairByInviteCode(userID int64, inviteCode string) (domai
 	var cp domain.Couple
 	var cat domain.Cat
 	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		// Lock couples before users to match Adopt/Dashboard/Feed/Buy lock order.
+		cpRow := tx.QueryRowContext(ctx, `
+			SELECT id, user_a_id, user_b_id, invite_code, status, unbind_requested_by, unbind_effective_at, created_at
+			FROM couples WHERE invite_code = $1 FOR UPDATE`, inviteCode)
+		var err error
+		cp, err = scanCouple(cpRow)
+		if err != nil {
+			return err
+		}
+		if cp.UserAID == userID {
+			return ErrSelfPair
+		}
+		if cp.Status != "pending" {
+			return ErrAlreadyPaired
+		}
+
 		if _, err := p.getUserForUpdateTx(ctx, tx, userID); err != nil {
 			return err
 		}
@@ -242,18 +258,6 @@ func (p *PostgresStore) PairByInviteCode(userID int64, inviteCode string) (domai
 			return err
 		}
 		if hasActive {
-			return ErrAlreadyPaired
-		}
-
-		cpRow := tx.QueryRowContext(ctx, `
-			SELECT id, user_a_id, user_b_id, invite_code, status, unbind_requested_by, unbind_effective_at, created_at
-			FROM couples WHERE invite_code = $1 FOR UPDATE`, inviteCode)
-		var err error
-		cp, err = scanCouple(cpRow)
-		if err != nil {
-			return err
-		}
-		if cp.Status != "pending" || cp.UserAID == userID {
 			return ErrAlreadyPaired
 		}
 
@@ -674,8 +678,12 @@ func (p *PostgresStore) StartFocus(userID int64, tag, mode string, targetMinutes
 	var sess domain.FocusSession
 
 	err := p.withTx(ctx, func(tx *sql.Tx) error {
-		if _, err := p.getUserForUpdateTx(ctx, tx, userID); err != nil {
+		var userExists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&userExists); err != nil {
 			return err
+		}
+		if !userExists {
+			return ErrNotFound
 		}
 		var cid sql.NullInt64
 		err := tx.QueryRowContext(ctx, `
@@ -734,8 +742,8 @@ func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (dom
 		}
 
 		actualMinutes := int(now.Sub(sess.StartedAt) / time.Minute)
-		if actualMinutes <= 0 {
-			actualMinutes = sess.TargetMinutes
+		if actualMinutes < 0 {
+			actualMinutes = 0
 		}
 		if actualMinutes > domain.MaxFocusMinutesOnce {
 			actualMinutes = domain.MaxFocusMinutesOnce
