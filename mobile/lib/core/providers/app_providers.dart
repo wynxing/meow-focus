@@ -144,6 +144,17 @@ class AppController extends StateNotifier<AppViewState> {
   bool _disposed = false;
   int _connectionEpoch = 0;
 
+  static PartnerSummary _withNickname(PartnerSummary base, String nickname) {
+    return PartnerSummary(
+      userId: base.userId,
+      nickname: nickname,
+      coins: base.coins,
+      todayFocusMinutes: base.todayFocusMinutes,
+      todayFeedCount: base.todayFeedCount,
+      isFocusingNow: base.isFocusingNow,
+    );
+  }
+
   static AppViewState _initialStateFromStorage(
     SessionStorage? storage,
     ApiClient? apiClient,
@@ -159,7 +170,7 @@ class AppController extends StateNotifier<AppViewState> {
             : demo.self.nickname;
     return demo.copyWith(
       serverUrl: resolvedUrl,
-      self: demo.self.copyWith(nickname: resolvedNick),
+      self: _withNickname(demo.self, resolvedNick),
       showWelcomeGuide: saved?.showWelcomeGuide ?? true,
     );
   }
@@ -495,7 +506,7 @@ class AppController extends StateNotifier<AppViewState> {
             : demo.self.nickname;
     state = demo.copyWith(
       serverUrl: preservedUrl,
-      self: demo.self.copyWith(nickname: preservedNick),
+      self: _withNickname(demo.self, preservedNick),
       showWelcomeGuide: state.showWelcomeGuide,
     );
   }
