@@ -75,8 +75,14 @@ class CatState {
       satiety: (json['satiety'] as num?)?.toInt() ?? 80,
       mood: (json['mood'] as num?)?.toInt() ?? 80,
       visualStatus: json['visual_status'] as String? ?? 'energetic',
-      vacationActive: json['vacation_mode_until'] != null,
+      vacationActive: _isFutureTimestamp(json['vacation_mode_until']),
     );
+  }
+
+  static bool _isFutureTimestamp(Object? raw) {
+    if (raw is! String || raw.isEmpty) return false;
+    final dt = DateTime.tryParse(raw);
+    return dt != null && dt.toUtc().isAfter(DateTime.now().toUtc());
   }
 }
 
