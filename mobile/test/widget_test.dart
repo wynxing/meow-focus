@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +11,7 @@ import 'package:meow_focus/core/models/app_models.dart';
 import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
 import 'package:meow_focus/core/storage/session_storage.dart';
+import 'package:meow_focus/features/room/presentation/room_screen.dart';
 import 'package:meow_focus/features/room/presentation/widgets/cat_room_stage.dart';
 import 'package:meow_focus/main.dart';
 
@@ -42,6 +43,29 @@ class _FakeSoundService implements SoundService {
 
   @override
   void dispose() {}
+}
+
+class _UnpairedFakeApiClient extends ApiClient {
+  @override
+  Future<Map<String, dynamic>> fetchMe() async => {
+        'user': {'id': 1, 'nickname': '小橘', 'coins': 50},
+      };
+
+  @override
+  Future<Map<String, dynamic>> fetchDashboard() async {
+    throw DioException(
+      requestOptions: RequestOptions(path: '/couples/dashboard'),
+      response: Response(
+        requestOptions: RequestOptions(path: '/couples/dashboard'),
+        statusCode: 422,
+        data: {'error': 'user has no active couple or cat'},
+      ),
+      type: DioExceptionType.badResponse,
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchShop() async => {'items': [], 'inventory': []};
 }
 
 void main() {
@@ -422,45 +446,10 @@ void main() {
         showWelcomeGuide: false,
       ),
     );
-    final client = ApiClient();
-    client.dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          if (options.path == '/auth/me') {
-            handler.resolve(Response(
-              requestOptions: options,
-              statusCode: 200,
-              data: {'user': {'id': 1, 'nickname': '小橘', 'coins': 50}},
-            ));
-            return;
-          }
-          if (options.path == '/couples/dashboard') {
-            handler.reject(
-              DioException(
-                requestOptions: options,
-                response: Response(
-                  requestOptions: options,
-                  statusCode: 422,
-                  data: {'error': 'user has no active couple or cat'},
-                ),
-                type: DioExceptionType.badResponse,
-              ),
-            );
-            return;
-          }
-          if (options.path == '/shop/items') {
-            handler.resolve(Response(
-              requestOptions: options,
-              statusCode: 200,
-              data: {'items': [], 'inventory': []},
-            ));
-            return;
-          }
-          handler.reject(DioException(requestOptions: options, type: DioExceptionType.connectionError));
-        },
-      ),
+    final controller = AppController(
+      apiClient: _UnpairedFakeApiClient(),
+      storage: storage,
     );
-    final controller = AppController(apiClient: client, storage: storage);
     addTearDown(controller.dispose);
     await storage.saveConnection(
       serverUrl: 'http://106.53.215.72:8080/api/v1',
@@ -477,7 +466,7 @@ void main() {
           soundServiceProvider.overrideWithValue(_FakeSoundService()),
           appControllerProvider.overrideWith((_) => controller),
         ],
-        child: const MeowFocusApp(),
+        child: const MaterialApp(home: RoomScreen()),
       ),
     );
     await tester.pump();
