@@ -64,6 +64,23 @@ class RoomScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+              if (state.lastRealtimeNotice != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Material(
+                    color: AppTheme.sageGreen.withValues(alpha: 0.24),
+                    borderRadius: BorderRadius.circular(14),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.notifications_active_rounded, size: 18, color: AppTheme.cocoaText),
+                      title: Text(state.lastRealtimeNotice!, style: const TextStyle(fontSize: 12)),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        onPressed: controller.clearRealtimeNotice,
+                      ),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -80,8 +97,9 @@ class RoomScreen extends ConsumerWidget {
                     lightingMode: state.lightingMode,
                     latestNote: state.latestNote,
                     showStarryWall: state.isDecorEquipped('decor_starry_wall'),
-                    onTapCat: () {
-                      final msg = controller.petCat();
+                    onTapCat: () async {
+                      final msg = await controller.petCat();
+                      if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
                     },
                     onTapBowl: () => _openFeedSheet(context, ref),
@@ -148,13 +166,20 @@ class RoomScreen extends ConsumerWidget {
                       leading: CircleAvatar(
                         backgroundColor: AppTheme.linenWall,
                         child: iconAsset != null
-                            ? Image.asset(iconAsset, width: 28, height: 28, fit: BoxFit.contain)
+                            ? Image.asset(
+                                iconAsset,
+                                width: 28,
+                                height: 28,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => const Text('🐟'),
+                              )
                             : const Text('🐟'),
                       ),
                       title: Text('${item.itemName} (库存 ${item.quantity})'),
                       trailing: FilledButton(
-                        onPressed: () {
-                          final msg = ref.read(appControllerProvider.notifier).feedCat(item.itemId, noteCtrl.text);
+                        onPressed: () async {
+                          final msg = await ref.read(appControllerProvider.notifier).feedCat(item.itemId, noteCtrl.text);
+                          if (!ctx.mounted || !context.mounted) return;
                           Navigator.pop(ctx);
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
                         },
