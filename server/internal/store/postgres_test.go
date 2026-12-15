@@ -72,12 +72,16 @@ func TestPostgresPersistenceAcrossRestartAndConcurrentFeed(t *testing.T) {
 		t.Fatalf("expected dual-sync coins=37, got %d", uBAfter.Coins)
 	}
 
-	// Buy one more basic food (total 3 in inventory: initial 2 + 1).
+	// Satiety is 56 (80 - 12 - 12). Buy 1 more basic food (total 3).
+	// Feed once to reach 91 (remaining qty=2), then race two concurrent feeds:
+	// first raises 91 -> 100, second sees 100 and refunds (remaining qty=1).
 	if _, _, err := ps1.BuyShopItem(uB.ID, "staple_basic", 1); err != nil {
 		t.Fatalf("BuyShopItem: %v", err)
 	}
+	if _, err := ps1.FeedCat(uA.ID, "staple_basic", "垫垫肚子"); err != nil {
+		t.Fatalf("pre-feed FeedCat: %v", err)
+	}
 
-	// Concurrent feed: satiety is 68, two feeds (+35 each) race -> first hits 100, second refunds.
 	var wg sync.WaitGroup
 	var successCount, fullErrCount int
 	var mu sync.Mutex
@@ -124,7 +128,7 @@ func TestPostgresPersistenceAcrossRestartAndConcurrentFeed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListInventory after restart: %v", err)
 	}
-	if len(inv) == 0 || inv[0].Quantity != 2 {
-		t.Fatalf("expected remaining staple_basic qty=2 after 1 feed + 1 refund, got %+v", inv)
+	if len(inv) == 0 || inv[0].Quantity != 1 {
+		t.Fatalf("expected remaining staple_basic qty=1 after 2 feeds + 1 refund, got %+v", inv)
 	}
 }
