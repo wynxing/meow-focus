@@ -2,12 +2,15 @@ package auth
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/wynxing/meow-focus/server/internal/httpx"
 	"github.com/wynxing/meow-focus/server/internal/store"
 )
 
-func RegisterRoutes(mux *http.ServeMux, st store.Store) {
+const defaultTokenTTL = 30 * 24 * time.Hour
+
+func RegisterRoutes(mux *http.ServeMux, st store.Store, jwtSecret string) {
 	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Nickname string `json:"nickname"`
@@ -21,7 +24,15 @@ func RegisterRoutes(mux *http.ServeMux, st store.Store) {
 			httpx.WriteError(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": user})
+		token, err := httpx.SignToken(user.ID, jwtSecret, time.Now().UTC(), defaultTokenTTL)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"user":  user,
+			"token": token,
+		})
 	})
 
 	mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {

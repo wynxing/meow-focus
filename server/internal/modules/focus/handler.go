@@ -9,7 +9,10 @@ import (
 	"github.com/wynxing/meow-focus/server/internal/store"
 )
 
-func RegisterRoutes(mux *http.ServeMux, st store.Store, hub *realtime.Hub) {
+func RegisterRoutes(mux *http.ServeMux, st store.Store, hub *realtime.Hub, nowFn func() time.Time) {
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
 	mux.HandleFunc("POST /api/v1/focus/start", func(w http.ResponseWriter, r *http.Request) {
 		userID, err := httpx.RequireUserID(r)
 		if err != nil {
@@ -52,7 +55,7 @@ func RegisterRoutes(mux *http.ServeMux, st store.Store, hub *realtime.Hub) {
 			httpx.WriteError(w, err)
 			return
 		}
-		sess, user, cat, err := st.FinishFocus(userID, req.SessionID, time.Now().UTC())
+		sess, user, cat, err := st.FinishFocus(userID, req.SessionID, nowFn())
 		if err != nil {
 			httpx.WriteError(w, err)
 			return
