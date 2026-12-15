@@ -103,7 +103,7 @@ class FocusScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  if (!timerState.isRunning) ...[
+                  if (!timerState.isRunning && !appState.isOnline) ...[
                     const SizedBox(width: 10),
                     OutlinedButton(
                       onPressed: () async {

@@ -1,13 +1,19 @@
 package httpx
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
+	"strings"
+	"time"
 
 	"github.com/wynxing/meow-focus/server/internal/store"
 )
+
+type contextKey string
+
+const userIDContextKey contextKey = "meow_auth_user_id"
 
 func WriteJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -18,7 +24,9 @@ func WriteJSON(w http.ResponseWriter, status int, payload any) {
 func WriteError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	switch {
-	case errors.Is(err, store.ErrInvalidInput):
+	case errors.Is(err, store.ErrUnauthorized):
+		status = http.StatusUnauthorized
+	case errors.Is(err, store.ErrInvalidInput), errors.Is(err, store.ErrSelfPair):
 		status = http.StatusBadRequest
 	case errors.Is(err, store.ErrNotFound):
 		status = http.StatusNotFound
@@ -40,14 +48,30 @@ func DecodeJSON(r *http.Request, dst any) error {
 	return nil
 }
 
+func WithAuthContext(jwtSecret string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawToken := extractBearerOrQueryToken(r)
+		if rawToken != "" {
+			if uid, err := VerifyToken(rawToken, jwtSecret, time.Now().UTC()); err == nil {
+				ctx := context.WithValue(r.Context(), userIDContextKey, uid)
+				r = r.WithContext(ctx)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func extractBearerOrQueryToken(r *http.Request) string {
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
+		return strings.TrimSpace(authHeader[7:])
+	}
+	return strings.TrimSpace(r.URL.Query().Get("token"))
+}
+
 func RequireUserID(r *http.Request) (int64, error) {
-	raw := r.Header.Get("X-User-ID")
-	if raw == "" {
-		raw = r.URL.Query().Get("user_id")
+	if uid, ok := r.Context().Value(userIDContextKey).(int64); ok && uid > 0 {
+		return uid, nil
 	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id <= 0 {
-		return 0, store.ErrInvalidInput
-	}
-	return id, nil
+	return 0, store.ErrUnauthorized
 }

@@ -64,6 +64,28 @@ class RoomScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+              if (state.isOnline && !state.isPaired)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Material(
+                    color: AppTheme.honeyGold.withValues(alpha: 0.28),
+                    borderRadius: BorderRadius.circular(14),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.link_rounded, size: 18, color: AppTheme.cocoaText),
+                      title: Text(
+                        state.inviteCode.isEmpty
+                            ? '尚未领养猫咪，先去挑选品种生成邀请码'
+                            : '单人过渡中 · 邀请码：${state.inviteCode}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      trailing: TextButton(
+                        onPressed: () => context.go('/pairing'),
+                        child: const Text('去配对'),
+                      ),
+                    ),
+                  ),
+                ),
               if (state.lastRealtimeNotice != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),

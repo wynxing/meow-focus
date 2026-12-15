@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/wynxing/meow-focus/server/internal/realtime"
 	"github.com/wynxing/meow-focus/server/internal/store"
@@ -17,31 +18,36 @@ func TestEndToEndCoupleLoop(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := store.NewMemoryStore()
 	hub := realtime.NewHub(logger)
-	ts := httptest.NewServer(NewRouter(logger, st, hub))
+	fakeNow := time.Now().UTC()
+	ts := httptest.NewServer(NewRouterWithClock(logger, st, hub, "test-secret", func() time.Time {
+		return fakeNow
+	}))
 	defer ts.Close()
 
 	userA := mustPost[struct {
-		User struct {
+		Token string `json:"token"`
+		User  struct {
 			ID int64 `json:"id"`
 		} `json:"user"`
-	}](t, ts.URL+"/api/v1/auth/login", 0, map[string]any{"nickname": "阿橘"})
+	}](t, ts.URL+"/api/v1/auth/login", "", map[string]any{"nickname": "阿橘"})
 
 	userB := mustPost[struct {
-		User struct {
+		Token string `json:"token"`
+		User  struct {
 			ID int64 `json:"id"`
 		} `json:"user"`
-	}](t, ts.URL+"/api/v1/auth/login", 0, map[string]any{"nickname": "小丸子"})
+	}](t, ts.URL+"/api/v1/auth/login", "", map[string]any{"nickname": "小丸子"})
 
 	adopted := mustPost[struct {
 		Couple struct {
 			InviteCode string `json:"invite_code"`
 		} `json:"couple"`
-	}](t, ts.URL+"/api/v1/couples/adopt", userA.User.ID, map[string]any{
+	}](t, ts.URL+"/api/v1/couples/adopt", userA.Token, map[string]any{
 		"cat_name": "团子",
 		"breed":    "orange",
 	})
 
-	_ = mustPost[map[string]any](t, ts.URL+"/api/v1/couples/pair", userB.User.ID, map[string]any{
+	_ = mustPost[map[string]any](t, ts.URL+"/api/v1/couples/pair", userB.Token, map[string]any{
 		"invite_code": adopted.Couple.InviteCode,
 	})
 
@@ -49,11 +55,13 @@ func TestEndToEndCoupleLoop(t *testing.T) {
 		Session struct {
 			ID int64 `json:"id"`
 		} `json:"session"`
-	}](t, ts.URL+"/api/v1/focus/start", userA.User.ID, map[string]any{
+	}](t, ts.URL+"/api/v1/focus/start", userA.Token, map[string]any{
 		"tag":            "学习",
 		"mode":           "countdown",
 		"target_minutes": 25,
 	})
+
+	fakeNow = time.Now().UTC().Add(25 * time.Minute)
 	finished := mustPost[struct {
 		User struct {
 			Coins int `json:"coins"`
@@ -61,14 +69,14 @@ func TestEndToEndCoupleLoop(t *testing.T) {
 		Cat struct {
 			Satiety int `json:"satiety"`
 		} `json:"cat"`
-	}](t, ts.URL+"/api/v1/focus/finish", userA.User.ID, map[string]any{
+	}](t, ts.URL+"/api/v1/focus/finish", userA.Token, map[string]any{
 		"session_id": started.Session.ID,
 	})
 	if finished.User.Coins != 25 || finished.Cat.Satiety != 68 {
 		t.Fatalf("unexpected focus finish result: coins=%d satiety=%d", finished.User.Coins, finished.Cat.Satiety)
 	}
 
-	_ = mustPost[map[string]any](t, ts.URL+"/api/v1/shop/buy", userA.User.ID, map[string]any{
+	_ = mustPost[map[string]any](t, ts.URL+"/api/v1/shop/buy", userA.Token, map[string]any{
 		"item_id":  "staple_basic",
 		"quantity": 1,
 	})
@@ -79,7 +87,7 @@ func TestEndToEndCoupleLoop(t *testing.T) {
 		Log struct {
 			Note string `json:"note"`
 		} `json:"log"`
-	}](t, ts.URL+"/api/v1/cat/feed", userA.User.ID, map[string]any{
+	}](t, ts.URL+"/api/v1/cat/feed", userA.Token, map[string]any{
 		"item_id": "staple_basic",
 		"note":    "留了小鱼干加油",
 	})
@@ -88,13 +96,95 @@ func TestEndToEndCoupleLoop(t *testing.T) {
 	}
 }
 
-func mustPost[T any](t *testing.T, url string, userID int64, body any) T {
+func TestAuthRejectionSelfPairAndAntiCheat(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st := store.NewMemoryStore()
+	hub := realtime.NewHub(logger)
+	ts := httptest.NewServer(NewRouter(logger, st, hub, "test-secret"))
+	defer ts.Close()
+
+	// 1. Spoofing X-User-ID without signed Bearer token must return 401.
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/auth/me", nil)
+	req.Header.Set("X-User-ID", "1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /auth/me failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without bearer token, got %d", resp.StatusCode)
+	}
+
+	// 2. Tampered token must return 401.
+	reqBad, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/auth/me", nil)
+	reqBad.Header.Set("Authorization", "Bearer invalid.sig")
+	respBad, err := http.DefaultClient.Do(reqBad)
+	if err != nil {
+		t.Fatalf("GET /auth/me bad token failed: %v", err)
+	}
+	respBad.Body.Close()
+	if respBad.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on invalid token, got %d", respBad.StatusCode)
+	}
+
+	login := mustPost[struct {
+		Token string `json:"token"`
+	}](t, ts.URL+"/api/v1/auth/login", "", map[string]any{"nickname": "防刷测试"})
+
+	adopted := mustPost[struct {
+		Couple struct {
+			InviteCode string `json:"invite_code"`
+		} `json:"couple"`
+	}](t, ts.URL+"/api/v1/couples/adopt", login.Token, map[string]any{
+		"cat_name": "团子",
+		"breed":    "orange",
+	})
+
+	// 3. Pairing with own invite code must fail with 400.
+	selfPairBody, _ := json.Marshal(map[string]any{"invite_code": adopted.Couple.InviteCode})
+	selfReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/couples/pair", bytes.NewReader(selfPairBody))
+	selfReq.Header.Set("Content-Type", "application/json")
+	selfReq.Header.Set("Authorization", "Bearer "+login.Token)
+	selfResp, err := http.DefaultClient.Do(selfReq)
+	if err != nil {
+		t.Fatalf("self pair request failed: %v", err)
+	}
+	selfResp.Body.Close()
+	if selfResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on self pair, got %d", selfResp.StatusCode)
+	}
+
+	// 4. Instant focus finish (< 1m elapsed) must grant 0 coins and 0 drain.
+	started := mustPost[struct {
+		Session struct {
+			ID int64 `json:"id"`
+		} `json:"session"`
+	}](t, ts.URL+"/api/v1/focus/start", login.Token, map[string]any{
+		"tag":            "学习",
+		"mode":           "countdown",
+		"target_minutes": 25,
+	})
+	finished := mustPost[struct {
+		Session struct {
+			ActualMinutes int `json:"actual_minutes"`
+			CoinsEarned   int `json:"coins_earned"`
+			SatietyDrain  int `json:"satiety_drain"`
+		} `json:"session"`
+	}](t, ts.URL+"/api/v1/focus/finish", login.Token, map[string]any{
+		"session_id": started.Session.ID,
+	})
+	if finished.Session.ActualMinutes != 0 || finished.Session.CoinsEarned != 0 || finished.Session.SatietyDrain != 0 {
+		t.Fatalf("expected 0 rewards on instant finish, got %+v", finished.Session)
+	}
+}
+
+func mustPost[T any](t *testing.T, url, token string, body any) T {
 	t.Helper()
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
-	if userID > 0 {
-		req.Header.Set("X-User-ID", jsonNumber(userID))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -110,9 +200,4 @@ func mustPost[T any](t *testing.T, url string, userID int64, body any) T {
 		t.Fatalf("decode %s failed: %v", url, err)
 	}
 	return out
-}
-
-func jsonNumber(v int64) string {
-	b, _ := json.Marshal(v)
-	return string(b)
 }

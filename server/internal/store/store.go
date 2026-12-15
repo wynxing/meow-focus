@@ -10,7 +10,9 @@ import (
 var (
 	ErrNotFound          = errors.New("not found")
 	ErrInvalidInput      = errors.New("invalid input")
+	ErrUnauthorized      = errors.New("unauthorized: valid login token required")
 	ErrAlreadyPaired     = errors.New("couple already paired")
+	ErrSelfPair          = errors.New("cannot pair with your own invite code")
 	ErrNotPaired         = errors.New("user has no active couple or cat")
 	ErrInsufficientCoins = errors.New("insufficient coins")
 	ErrInsufficientItem  = errors.New("insufficient inventory item")

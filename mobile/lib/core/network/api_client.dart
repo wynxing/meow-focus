@@ -21,6 +21,7 @@ class ApiClient {
 
   final Dio dio;
   int? currentUserId;
+  String? authToken;
 
   String get baseUrl => dio.options.baseUrl;
 
@@ -41,18 +42,30 @@ class ApiClient {
 
   Options _authOptions({Duration? receiveTimeout}) => Options(
         receiveTimeout: receiveTimeout,
-        headers: currentUserId == null ? null : {'X-User-ID': '$currentUserId'},
+        headers: authToken != null && authToken!.isNotEmpty
+            ? {'Authorization': 'Bearer $authToken'}
+            : null,
       );
 
   static String describeError(Object error) {
     if (error is DioException) {
+      if (error.response?.statusCode == 401) {
+        return '登录状态已失效，请重新连接登录';
+      }
       final data = error.response?.data;
       if (data is Map<String, dynamic>) {
         if (data['message'] is String && (data['message'] as String).isNotEmpty) {
           return data['message'] as String;
         }
         if (data['error'] is String && (data['error'] as String).isNotEmpty) {
-          return data['error'] as String;
+          final errText = data['error'] as String;
+          if (errText.contains('own invite code')) {
+            return '不能输入自己的配对码哦';
+          }
+          if (errText.contains('already paired')) {
+            return '这个配对码已经配对过啦';
+          }
+          return errText;
         }
       }
       if (error.type == DioExceptionType.connectionTimeout ||
@@ -236,7 +249,8 @@ class ApiClient {
         receiveTimeout: Duration.zero,
         headers: {
           'Accept': 'text/event-stream',
-          if (currentUserId != null) 'X-User-ID': '$currentUserId',
+          if (authToken != null && authToken!.isNotEmpty)
+            'Authorization': 'Bearer $authToken',
         },
       ),
     );

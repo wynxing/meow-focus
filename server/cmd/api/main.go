@@ -28,7 +28,7 @@ func main() {
 	defer cleanup()
 
 	hub := realtime.NewHub(logger)
-	router := apphttp.NewRouter(logger, st, hub)
+	router := apphttp.NewRouter(logger, st, hub, cfg.JWTSecret)
 
 	srv := &http.Server{
 		Addr:         cfg.ServerAddr,
