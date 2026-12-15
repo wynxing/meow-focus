@@ -110,7 +110,7 @@ func (p *PostgresStore) LoginOrCreateUser(nickname string) (domain.User, error) 
 				INSERT INTO users (nickname, daily_coin_date)
 				VALUES ($1, $2::date)
 				RETURNING id, nickname, avatar_url, coins, daily_focus_minutes, daily_coin_minutes,
-				          COALESCE(TO_CHAR(daily_coin_date, 'YYYY-MM-DD'), $2), daily_feed_count, daily_pet_count, created_at`,
+				          COALESCE(TO_CHAR(daily_coin_date, 'YYYY-MM-DD'), ''), daily_feed_count, daily_pet_count, created_at`,
 				nickname, today,
 			)
 			out, err = scanUser(row)
