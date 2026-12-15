@@ -62,7 +62,7 @@ func TestPostgresPersistenceAcrossRestartAndConcurrentFeed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartFocus B: %v", err)
 	}
-	finishAt := sA.StartedAt.Add(25 * time.Minute)
+	finishAt := sB.StartedAt.Add(25 * time.Minute)
 	if _, _, _, err := ps1.FinishFocus(uA.ID, sA.ID, finishAt); err != nil {
 		t.Fatalf("FinishFocus A: %v", err)
 	}
