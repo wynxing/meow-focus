@@ -141,19 +141,27 @@ class RoomScreen extends ConsumerWidget {
             if (foodItems.isEmpty)
               const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('共享背包空了，先去商店买点口粮吧'))
             else
-              ...foodItems.map((item) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const CircleAvatar(backgroundColor: AppTheme.linenWall, child: Text('🐟')),
-                    title: Text('${item.itemName} (库存 ${item.quantity})'),
-                    trailing: FilledButton(
-                      onPressed: () {
-                        final msg = ref.read(appControllerProvider.notifier).feedCat(item.itemId, noteCtrl.text);
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-                      },
-                      child: const Text('投喂'),
-                    ),
-                  )),
+              ...foodItems.map((item) {
+                    final iconAsset = AssetManifest.itemIconAsset(item.itemId);
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(
+                        backgroundColor: AppTheme.linenWall,
+                        child: iconAsset != null
+                            ? Image.asset(iconAsset, width: 28, height: 28, fit: BoxFit.contain)
+                            : const Text('🐟'),
+                      ),
+                      title: Text('${item.itemName} (库存 ${item.quantity})'),
+                      trailing: FilledButton(
+                        onPressed: () {
+                          final msg = ref.read(appControllerProvider.notifier).feedCat(item.itemId, noteCtrl.text);
+                          Navigator.pop(ctx);
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                        },
+                        child: const Text('投喂'),
+                      ),
+                    );
+                  }),
           ],
         ),
       ),

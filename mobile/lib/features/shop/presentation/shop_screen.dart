@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/assets/asset_manifest.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
@@ -76,8 +77,15 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                             CircleAvatar(
                               radius: 24,
                               backgroundColor: AppTheme.linenWall,
-                              child: Text(_emojiFor(item.category),
-                                  style: const TextStyle(fontSize: 22)),
+                              child: AssetManifest.itemIconAsset(item.id) != null
+                                  ? Image.asset(
+                                      AssetManifest.itemIconAsset(item.id)!,
+                                      width: 34,
+                                      height: 34,
+                                      fit: BoxFit.contain,
+                                    )
+                                  : Text(_emojiFor(item.category),
+                                      style: const TextStyle(fontSize: 22)),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
