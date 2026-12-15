@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../assets/asset_manifest.dart';
 import '../audio/sound_service.dart';
 import '../models/app_models.dart';
 import '../network/api_client.dart';
+import '../storage/session_storage.dart';
 
 class AppViewState {
   const AppViewState({
@@ -117,14 +119,50 @@ class AppViewState {
 }
 
 class AppController extends StateNotifier<AppViewState> {
-  AppController({ApiClient? apiClient})
-      : apiClient = apiClient ?? ApiClient(),
-        super(_initialDemoState());
+  AppController({
+    ApiClient? apiClient,
+    SessionStorage? storage,
+  })  : apiClient = apiClient ?? ApiClient(),
+        storage = storage ?? InMemorySessionStorage(),
+        super(_initialStateFromStorage(storage, apiClient)) {
+    final saved = this.storage.load();
+    if (saved.serverUrl != null) {
+      this.apiClient.updateBaseUrl(saved.serverUrl!);
+    }
+    if (saved.isOnline &&
+        saved.serverUrl != null &&
+        saved.nickname != null &&
+        saved.nickname!.trim().isNotEmpty) {
+      unawaited(restoreSession());
+    }
+  }
 
   final ApiClient apiClient;
+  final SessionStorage storage;
   StreamSubscription<SseEvent>? _sseSub;
   Timer? _sseReconnectTimer;
   bool _disposed = false;
+  int _connectionEpoch = 0;
+
+  static AppViewState _initialStateFromStorage(
+    SessionStorage? storage,
+    ApiClient? apiClient,
+  ) {
+    final demo = _initialDemoState();
+    final saved = storage?.load();
+    final resolvedUrl = (saved?.serverUrl != null)
+        ? ApiClient.normalizeBaseUrl(saved!.serverUrl!)
+        : (apiClient?.baseUrl ?? demo.serverUrl);
+    final resolvedNick =
+        (saved?.nickname != null && saved!.nickname!.trim().isNotEmpty)
+            ? saved.nickname!.trim()
+            : demo.self.nickname;
+    return demo.copyWith(
+      serverUrl: resolvedUrl,
+      self: demo.self.copyWith(nickname: resolvedNick),
+      showWelcomeGuide: saved?.showWelcomeGuide ?? true,
+    );
+  }
 
   static AppViewState _initialDemoState() {
     const catalog = [
@@ -173,6 +211,108 @@ class AppController extends StateNotifier<AppViewState> {
 
   void dismissWelcomeGuide() {
     state = state.copyWith(showWelcomeGuide: false);
+    unawaited(storage.setShowWelcomeGuide(false));
+  }
+
+  PartnerSummary _enterOnlineUser(
+    Map<String, dynamic> userMap, {
+    required String fallbackNickname,
+  }) {
+    final uid = (userMap['id'] as num).toInt();
+    apiClient.currentUserId = uid;
+
+    final self = PartnerSummary(
+      userId: uid,
+      nickname: userMap['nickname'] as String? ?? fallbackNickname,
+      coins: (userMap['coins'] as num?)?.toInt() ?? 0,
+      todayFocusMinutes: (userMap['daily_focus_minutes'] as num?)?.toInt() ?? 0,
+      todayFeedCount: (userMap['daily_feed_count'] as num?)?.toInt() ?? 0,
+      isFocusingNow: false,
+    );
+
+    state = state.copyWith(
+      isOnline: true,
+      serverUrl: apiClient.baseUrl,
+      self: self,
+      isPaired: false,
+      inviteCode: '',
+      partner: const PartnerSummary(
+        userId: 0,
+        nickname: '等待搭档加入',
+        coins: 0,
+        todayFocusMinutes: 0,
+        todayFeedCount: 0,
+        isFocusingNow: false,
+      ),
+      clearActiveFocusSession: true,
+      clearRealtimeNotice: true,
+    );
+    return self;
+  }
+
+  Future<void> restoreSession() async {
+    final saved = storage.load();
+    final savedUrl = saved.serverUrl;
+    final savedNick = saved.nickname?.trim() ?? '';
+    if (!saved.isOnline || savedUrl == null || savedNick.isEmpty) return;
+
+    final epoch = ++_connectionEpoch;
+    apiClient.updateBaseUrl(savedUrl);
+    apiClient.authToken = saved.authToken;
+    apiClient.currentUserId = saved.userId;
+
+    try {
+      Map<String, dynamic> userRes;
+      if (saved.authToken != null && saved.authToken!.isNotEmpty) {
+        try {
+          userRes = await apiClient.fetchMe();
+        } on DioException catch (e) {
+          if (e.response?.statusCode == 401) {
+            userRes = await apiClient.login(savedNick);
+            final refreshedToken = userRes['token'] as String?;
+            if (refreshedToken != null && refreshedToken.isNotEmpty) {
+              apiClient.authToken = refreshedToken;
+            }
+          } else {
+            rethrow;
+          }
+        }
+      } else {
+        userRes = await apiClient.login(savedNick);
+        final refreshedToken = userRes['token'] as String?;
+        if (refreshedToken != null && refreshedToken.isNotEmpty) {
+          apiClient.authToken = refreshedToken;
+        }
+      }
+
+      if (_disposed || epoch != _connectionEpoch) return;
+      final userMap = userRes['user'] as Map<String, dynamic>?;
+      if (userMap == null) return;
+
+      final self = _enterOnlineUser(userMap, fallbackNickname: savedNick);
+      await storage.saveConnection(
+        serverUrl: apiClient.baseUrl,
+        nickname: self.nickname,
+        authToken: apiClient.authToken,
+        userId: self.userId,
+        isOnline: true,
+      );
+      if (_disposed || epoch != _connectionEpoch) return;
+
+      await syncFromServer();
+      if (_disposed || epoch != _connectionEpoch) return;
+      _startRealtimeStream();
+    } catch (_) {
+      if (_disposed || epoch != _connectionEpoch) return;
+      // Keep saved serverUrl/token on disk so temporary offline launches can reconnect later.
+      apiClient.currentUserId = null;
+      apiClient.authToken = null;
+      state = state.copyWith(
+        isOnline: false,
+        serverUrl: apiClient.baseUrl,
+        lastRealtimeNotice: '暂时连不上后端，已保留服务器地址，可点「配对设置」重连',
+      );
+    }
   }
 
   Future<String> connectAndLogin({
@@ -183,49 +323,42 @@ class AppController extends StateNotifier<AppViewState> {
     if (trimmedNick.isEmpty) {
       return '请输入昵称后再连接';
     }
+    final epoch = ++_connectionEpoch;
     apiClient.updateBaseUrl(serverUrl);
     final ok = await apiClient.pingHealth();
+    if (_disposed || epoch != _connectionEpoch) {
+      return '连接请求已被更新操作替代';
+    }
     if (!ok) {
       return '无法连通后端 ${apiClient.baseUrl}，请检查服务是否启动';
     }
 
     try {
       final res = await apiClient.login(trimmedNick);
+      if (_disposed || epoch != _connectionEpoch) {
+        return '连接请求已被更新操作替代';
+      }
       final userMap = res['user'] as Map<String, dynamic>?;
       if (userMap == null) {
         return '登录响应格式异常';
       }
-      final uid = (userMap['id'] as num).toInt();
-      apiClient.currentUserId = uid;
       apiClient.authToken = res['token'] as String?;
-
-      final self = PartnerSummary(
-        userId: uid,
-        nickname: userMap['nickname'] as String? ?? trimmedNick,
-        coins: (userMap['coins'] as num?)?.toInt() ?? 0,
-        todayFocusMinutes: (userMap['daily_focus_minutes'] as num?)?.toInt() ?? 0,
-        todayFeedCount: (userMap['daily_feed_count'] as num?)?.toInt() ?? 0,
-        isFocusingNow: false,
-      );
-
-      state = state.copyWith(
-        isOnline: true,
+      final self = _enterOnlineUser(userMap, fallbackNickname: trimmedNick);
+      await storage.saveConnection(
         serverUrl: apiClient.baseUrl,
-        self: self,
-        isPaired: false,
-        inviteCode: '',
-        partner: const PartnerSummary(
-          userId: 0,
-          nickname: '等待搭档加入',
-          coins: 0,
-          todayFocusMinutes: 0,
-          todayFeedCount: 0,
-          isFocusingNow: false,
-        ),
-        clearActiveFocusSession: true,
+        nickname: self.nickname,
+        authToken: apiClient.authToken,
+        userId: self.userId,
+        isOnline: true,
       );
+      if (_disposed || epoch != _connectionEpoch) {
+        return '连接请求已被更新操作替代';
+      }
 
       final synced = await syncFromServer();
+      if (_disposed || epoch != _connectionEpoch) {
+        return '连接请求已被更新操作替代';
+      }
       if (synced) {
         _startRealtimeStream();
         return '已连接后端（${self.nickname} #${self.userId}）并同步小屋状态';
@@ -345,11 +478,26 @@ class AppController extends StateNotifier<AppViewState> {
   }
 
   void disconnectToDemo() {
+    _connectionEpoch++;
     _sseSub?.cancel();
     _sseReconnectTimer?.cancel();
     apiClient.currentUserId = null;
     apiClient.authToken = null;
-    state = _initialDemoState();
+    unawaited(storage.setOfflineDemo());
+    final demo = _initialDemoState();
+    final saved = storage.load();
+    final preservedUrl = saved.serverUrl != null
+        ? ApiClient.normalizeBaseUrl(saved.serverUrl!)
+        : apiClient.baseUrl;
+    final preservedNick =
+        (saved.nickname != null && saved.nickname!.trim().isNotEmpty)
+            ? saved.nickname!.trim()
+            : demo.self.nickname;
+    state = demo.copyWith(
+      serverUrl: preservedUrl,
+      self: demo.self.copyWith(nickname: preservedNick),
+      showWelcomeGuide: state.showWelcomeGuide,
+    );
   }
 
   Future<String> petCat() async {
@@ -661,7 +809,13 @@ class AppController extends StateNotifier<AppViewState> {
   }
 }
 
-final appControllerProvider = StateNotifierProvider<AppController, AppViewState>((ref) => AppController());
+final sessionStorageProvider = Provider<SessionStorage>(
+  (ref) => InMemorySessionStorage(),
+);
+
+final appControllerProvider = StateNotifierProvider<AppController, AppViewState>(
+  (ref) => AppController(storage: ref.watch(sessionStorageProvider)),
+);
 
 class FocusTimerState {
   const FocusTimerState({
