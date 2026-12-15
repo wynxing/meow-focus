@@ -13,7 +13,7 @@ class ApiClient {
   ApiClient({String baseUrl = 'http://localhost:8080/api/v1'})
       : dio = Dio(
           BaseOptions(
-            baseUrl: _normalizeBaseUrl(baseUrl),
+            baseUrl: normalizeBaseUrl(baseUrl),
             connectTimeout: const Duration(seconds: 4),
             receiveTimeout: const Duration(seconds: 8),
           ),
@@ -26,13 +26,16 @@ class ApiClient {
   String get baseUrl => dio.options.baseUrl;
 
   void updateBaseUrl(String baseUrl) {
-    dio.options.baseUrl = _normalizeBaseUrl(baseUrl);
+    dio.options.baseUrl = normalizeBaseUrl(baseUrl);
   }
 
-  static String _normalizeBaseUrl(String raw) {
+  static String normalizeBaseUrl(String raw) {
     var trimmed = raw.trim();
-    if (trimmed.endsWith('/')) {
+    while (trimmed.endsWith('/')) {
       trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    if (trimmed.isEmpty) {
+      return 'http://localhost:8080/api/v1';
     }
     if (!trimmed.endsWith('/api/v1')) {
       trimmed = '$trimmed/api/v1';
