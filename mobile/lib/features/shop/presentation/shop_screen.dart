@@ -140,12 +140,13 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                                 onPressed: _busyItemId != null
                                     ? null
                                     : () async {
+                                        final messenger = ScaffoldMessenger.of(context);
                                         setState(() => _busyItemId = item.id);
                                         final err = await controller.toggleEquipDecor(item.id);
                                         if (!mounted) return;
                                         setState(() => _busyItemId = null);
                                         if (err != null) {
-                                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                                          messenger.showSnackBar(SnackBar(content: Text(err)));
                                         }
                                       },
                                 child: Text(_busyItemId == item.id
@@ -157,11 +158,12 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                                 onPressed: _busyItemId != null
                                     ? null
                                     : () async {
+                                        final messenger = ScaffoldMessenger.of(context);
                                         setState(() => _busyItemId = item.id);
                                         final msg = await controller.buyItem(item.id);
                                         if (!mounted) return;
                                         setState(() => _busyItemId = null);
-                                        ScaffoldMessenger.of(context).showSnackBar(
+                                        messenger.showSnackBar(
                                             SnackBar(content: Text(msg)));
                                       },
                                 child: Text(_busyItemId == item.id
