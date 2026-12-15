@@ -18,6 +18,8 @@ var (
 	ErrInsufficientItem  = errors.New("insufficient inventory item")
 	ErrCatAlreadyFull    = errors.New("cat is already full")
 	ErrNudgeCooldown     = errors.New("nudge is on cooldown")
+	ErrNotCooling        = errors.New("couple is not in unbind cooling period")
+	ErrAlreadyOwned      = errors.New("decor item already owned")
 	ErrForbidden         = errors.New("forbidden")
 )
 
@@ -42,6 +44,7 @@ type Store interface {
 	AdoptAndCreateCouple(userID int64, catName, breed string) (domain.Couple, domain.Cat, error)
 	PairByInviteCode(userID int64, inviteCode string) (domain.Couple, domain.Cat, error)
 	RequestUnbind(userID int64, immediate bool) (domain.Couple, error)
+	CancelUnbind(userID int64) (domain.Couple, error)
 	GetCoupleDashboard(userID int64) (domain.CoupleDashboard, error)
 	GetCoupleIDForUser(userID int64) (int64, bool)
 

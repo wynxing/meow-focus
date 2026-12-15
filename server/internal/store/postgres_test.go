@@ -131,4 +131,14 @@ func TestPostgresPersistenceAcrossRestartAndConcurrentFeed(t *testing.T) {
 	if len(inv) == 0 || inv[0].Quantity != 1 {
 		t.Fatalf("expected remaining staple_basic qty=1 after 2 feeds + 1 refund, got %+v", inv)
 	}
+
+	// Verify RequestUnbind -> CancelUnbind cycle restores active status.
+	cpCooling, err := ps2.RequestUnbind(uA.ID, false)
+	if err != nil || cpCooling.Status != "cooling" {
+		t.Fatalf("RequestUnbind failed: cp=%+v err=%v", cpCooling, err)
+	}
+	cpCanceled, err := ps2.CancelUnbind(uB.ID)
+	if err != nil || cpCanceled.Status != "active" || cpCanceled.UnbindRequestedBy != nil {
+		t.Fatalf("CancelUnbind failed: cp=%+v err=%v", cpCanceled, err)
+	}
 }
