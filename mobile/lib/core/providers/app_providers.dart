@@ -299,6 +299,7 @@ class AppController extends StateNotifier<AppViewState> {
 
     _sseSub = apiClient.connectRealtimeStream().listen(
       (event) async {
+        if (_disposed) return;
         switch (event.type) {
           case 'couple_paired':
             state = state.copyWith(lastRealtimeNotice: '搭档已通过邀请码加入你们的小屋！');
@@ -652,15 +653,37 @@ class AppController extends StateNotifier<AppViewState> {
 final appControllerProvider = StateNotifierProvider<AppController, AppViewState>((ref) => AppController());
 
 class FocusTimerState {
-  const FocusTimerState({this.targetMinutes = 25, this.remainingSeconds = 25 * 60, this.isRunning = false, this.selectedTag = '学习', this.selectedNoise = '关闭'});
+  const FocusTimerState({
+    this.targetMinutes = 25,
+    this.remainingSeconds = 25 * 60,
+    this.isRunning = false,
+    this.isStarting = false,
+    this.selectedTag = '学习',
+    this.selectedNoise = '关闭',
+  });
   final int targetMinutes;
   final int remainingSeconds;
   final bool isRunning;
+  final bool isStarting;
   final String selectedTag;
   final String selectedNoise;
 
-  FocusTimerState copyWith({int? targetMinutes, int? remainingSeconds, bool? isRunning, String? selectedTag, String? selectedNoise}) {
-    return FocusTimerState(targetMinutes: targetMinutes ?? this.targetMinutes, remainingSeconds: remainingSeconds ?? this.remainingSeconds, isRunning: isRunning ?? this.isRunning, selectedTag: selectedTag ?? this.selectedTag, selectedNoise: selectedNoise ?? this.selectedNoise);
+  FocusTimerState copyWith({
+    int? targetMinutes,
+    int? remainingSeconds,
+    bool? isRunning,
+    bool? isStarting,
+    String? selectedTag,
+    String? selectedNoise,
+  }) {
+    return FocusTimerState(
+      targetMinutes: targetMinutes ?? this.targetMinutes,
+      remainingSeconds: remainingSeconds ?? this.remainingSeconds,
+      isRunning: isRunning ?? this.isRunning,
+      isStarting: isStarting ?? this.isStarting,
+      selectedTag: selectedTag ?? this.selectedTag,
+      selectedNoise: selectedNoise ?? this.selectedNoise,
+    );
   }
 }
 
@@ -669,12 +692,13 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   Timer? _timer;
 
   void selectPreset(int minutes) {
-    if (state.isRunning) return;
+    if (state.isRunning || state.isStarting) return;
     state = state.copyWith(targetMinutes: minutes, remainingSeconds: minutes * 60);
   }
 
   void selectTag(String tag) => state = state.copyWith(selectedTag: tag);
   void selectNoise(String noise) => state = state.copyWith(selectedNoise: noise);
+  void setStarting(bool starting) => state = state.copyWith(isStarting: starting);
 
   void start(void Function() onComplete) {
     _timer?.cancel();

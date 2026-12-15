@@ -47,8 +47,13 @@ class ApiClient {
   static String describeError(Object error) {
     if (error is DioException) {
       final data = error.response?.data;
-      if (data is Map<String, dynamic> && data['error'] is String) {
-        return data['error'] as String;
+      if (data is Map<String, dynamic>) {
+        if (data['message'] is String && (data['message'] as String).isNotEmpty) {
+          return data['message'] as String;
+        }
+        if (data['error'] is String && (data['error'] as String).isNotEmpty) {
+          return data['error'] as String;
+        }
       }
       if (error.type == DioExceptionType.connectionTimeout ||
           error.type == DioExceptionType.connectionError) {
