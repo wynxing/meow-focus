@@ -34,6 +34,9 @@ func SignToken(userID int64, secret string, now time.Time, ttl time.Duration) (s
 }
 
 func VerifyToken(token, secret string, now time.Time) (int64, error) {
+	if secret == "" {
+		return 0, errors.New("empty signing secret")
+	}
 	parts := strings.Split(strings.TrimSpace(token), ".")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return 0, errors.New("malformed token")

@@ -127,9 +127,20 @@ func TestAuthRejectionSelfPairAndAntiCheat(t *testing.T) {
 		t.Fatalf("expected 401 on invalid token, got %d", respBad.StatusCode)
 	}
 
+	// 2b. Query ?token= must only work on SSE /realtime/stream, never on REST endpoints.
 	login := mustPost[struct {
 		Token string `json:"token"`
 	}](t, ts.URL+"/api/v1/auth/login", "", map[string]any{"nickname": "防刷测试"})
+
+	reqQuery, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/auth/me?token="+login.Token, nil)
+	respQuery, err := http.DefaultClient.Do(reqQuery)
+	if err != nil {
+		t.Fatalf("GET /auth/me query token failed: %v", err)
+	}
+	respQuery.Body.Close()
+	if respQuery.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when passing ?token= to REST endpoint, got %d", respQuery.StatusCode)
+	}
 
 	adopted := mustPost[struct {
 		Couple struct {

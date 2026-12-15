@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -27,8 +29,9 @@ func main() {
 	st, cleanup := initStore(ctx, logger, cfg)
 	defer cleanup()
 
+	jwtSecret := resolveJWTSecret(logger, cfg)
 	hub := realtime.NewHub(logger)
-	router := apphttp.NewRouter(logger, st, hub, cfg.JWTSecret)
+	router := apphttp.NewRouter(logger, st, hub, jwtSecret)
 
 	srv := &http.Server{
 		Addr:         cfg.ServerAddr,
@@ -68,4 +71,21 @@ func initStore(ctx context.Context, logger *slog.Logger, cfg config.Config) (sto
 	}
 	logger.Info("using postgres store with migrations applied")
 	return ps, func() { _ = ps.Close() }
+}
+
+func resolveJWTSecret(logger *slog.Logger, cfg config.Config) string {
+	if cfg.JWTSecret != "" && cfg.JWTSecret != "dev-secret" {
+		return cfg.JWTSecret
+	}
+	if cfg.StoreDriver == "postgres" || (cfg.StoreDriver == "auto" && config.HasExplicitDatabaseURL()) {
+		logger.Error("JWT_SECRET must be set to a strong non-default secret when using postgres")
+		os.Exit(1)
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		logger.Error("failed to generate ephemeral JWT secret", "error", err)
+		os.Exit(1)
+	}
+	logger.Warn("JWT_SECRET not set; using ephemeral random secret for this in-memory run")
+	return hex.EncodeToString(buf)
 }

@@ -66,7 +66,10 @@ func extractBearerOrQueryToken(r *http.Request) string {
 	if len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
 		return strings.TrimSpace(authHeader[7:])
 	}
-	return strings.TrimSpace(r.URL.Query().Get("token"))
+	if r.URL.Path == "/api/v1/realtime/stream" {
+		return strings.TrimSpace(r.URL.Query().Get("token"))
+	}
+	return ""
 }
 
 func RequireUserID(r *http.Request) (int64, error) {
