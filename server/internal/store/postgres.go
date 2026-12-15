@@ -64,6 +64,9 @@ func (p *PostgresStore) Migrate(ctx context.Context) error {
 	sort.Strings(names)
 
 	return p.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(72839104)`); err != nil {
+			return fmt.Errorf("acquire migration lock: %w", err)
+		}
 		if _, err := tx.ExecContext(ctx, `
 			CREATE TABLE IF NOT EXISTS schema_migrations (
 				filename TEXT PRIMARY KEY,
@@ -106,7 +109,13 @@ func (p *PostgresStore) LoginOrCreateUser(nickname string) (domain.User, error) 
 		u, err := p.findUserByNicknameTx(ctx, tx, nickname)
 		if errors.Is(err, ErrNotFound) {
 			today := now.Format("2006-01-02")
-			row := tx.QueryRowContext(ctx, `
+			if _, err := tx.ExecContext(ctx, `
+			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
+			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
+			return err
+		}
+
+		row := tx.QueryRowContext(ctx, `
 				INSERT INTO users (nickname, daily_coin_date)
 				VALUES ($1, $2::date)
 				RETURNING id, nickname, avatar_url, coins, daily_focus_minutes, daily_coin_minutes,
@@ -281,7 +290,13 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 			return err
 		}
 		if immediate || (cp.Status == "cooling" && cp.UnbindRequestedBy != nil && *cp.UnbindRequestedBy != userID) {
-			row := tx.QueryRowContext(ctx, `
+			if _, err := tx.ExecContext(ctx, `
+			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
+			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
+			return err
+		}
+
+		row := tx.QueryRowContext(ctx, `
 				UPDATE couples SET status = 'archived'
 				WHERE id = $1
 				RETURNING id, user_a_id, user_b_id, invite_code, status, unbind_requested_by, unbind_effective_at, created_at`,
@@ -291,6 +306,12 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 			return err
 		}
 		effectiveAt := now.Add(domain.UnbindCooldown)
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
+			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
+			return err
+		}
+
 		row := tx.QueryRowContext(ctx, `
 			UPDATE couples
 			SET status = 'cooling', unbind_requested_by = $1, unbind_effective_at = $2
@@ -475,6 +496,15 @@ func (p *PostgresStore) FeedCat(userID int64, itemID, note string) (FeedResult, 
 			return fmt.Errorf("%w: item is not feedable", ErrInvalidInput)
 		}
 
+		// Lock order: couples -> cats -> users -> couple_inventory (consistent with BuyShopItem/Dashboard).
+		feeder, err := p.getUserForUpdateTx(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		if err := p.ensureDailyResetTx(ctx, tx, &feeder, now); err != nil {
+			return err
+		}
+
 		var qty int
 		err = tx.QueryRowContext(ctx, `
 			SELECT quantity FROM couple_inventory
@@ -505,13 +535,6 @@ func (p *PostgresStore) FeedCat(userID int64, itemID, note string) (FeedResult, 
 			return err
 		}
 
-		feeder, err := p.getUserForUpdateTx(ctx, tx, userID)
-		if err != nil {
-			return err
-		}
-		if err := p.ensureDailyResetTx(ctx, tx, &feeder, now); err != nil {
-			return err
-		}
 		feeder.DailyFeedCount++
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE users SET daily_feed_count = $1 WHERE id = $2`,
@@ -686,6 +709,12 @@ func (p *PostgresStore) StartFocus(userID int64, tag, mode string, targetMinutes
 			couplePtr = &v
 		}
 
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
+			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
+			return err
+		}
+
 		row := tx.QueryRowContext(ctx, `
 			INSERT INTO focus_sessions (user_id, couple_id, tag, mode, target_minutes, status, started_at)
 			VALUES ($1, $2, $3, $4, $5, 'running', $6)
@@ -706,6 +735,12 @@ func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (dom
 	var updatedCat *domain.Cat
 
 	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
+			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
+			return err
+		}
+
 		row := tx.QueryRowContext(ctx, `
 			SELECT id, user_id, couple_id, tag, mode, target_minutes, actual_minutes, is_dual_sync,
 			       coins_earned, satiety_drain, status, started_at, ended_at
@@ -733,6 +768,18 @@ func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (dom
 		isDualSync, err := p.hasDualSyncOverlapTx(ctx, tx, sess, now)
 		if err != nil {
 			return err
+		}
+
+		// Lock cat before user (matching Dashboard/FeedCat/PetCat order: cats -> users) to avoid ABBA deadlocks.
+		var lockedCat *domain.Cat
+		if sess.CoupleID != nil {
+			cat, err := p.getCatByCoupleTx(ctx, tx, *sess.CoupleID, true)
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			if err == nil {
+				lockedCat = &cat
+			}
 		}
 
 		user, err = p.getUserForUpdateTx(ctx, tx, userID)
@@ -768,25 +815,20 @@ func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (dom
 			return err
 		}
 
-		if sess.CoupleID != nil {
-			cat, err := p.getCatByCoupleTx(ctx, tx, *sess.CoupleID, true)
-			if err != nil && !errors.Is(err, ErrNotFound) {
+		if lockedCat != nil {
+			cat := *lockedCat
+			domain.ApplyNaturalDecay(&cat, now)
+			cat.Satiety -= drain
+			if cat.Satiety < 0 {
+				cat.Satiety = 0
+			}
+			cat.VisualStatus = domain.VisualStatusForSatiety(cat.Satiety)
+			cat.UpdatedAt = now
+			if err := p.persistCatTx(ctx, tx, cat); err != nil {
 				return err
 			}
-			if err == nil {
-				domain.ApplyNaturalDecay(&cat, now)
-				cat.Satiety -= drain
-				if cat.Satiety < 0 {
-					cat.Satiety = 0
-				}
-				cat.VisualStatus = domain.VisualStatusForSatiety(cat.Satiety)
-				cat.UpdatedAt = now
-				if err := p.persistCatTx(ctx, tx, cat); err != nil {
-					return err
-				}
-				copyCat := cat
-				updatedCat = &copyCat
-			}
+			copyCat := cat
+			updatedCat = &copyCat
 		}
 		return nil
 	})
@@ -799,6 +841,12 @@ func (p *PostgresStore) AbortFocus(userID, sessionID int64) (domain.FocusSession
 	var sess domain.FocusSession
 
 	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
+			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
+			return err
+		}
+
 		row := tx.QueryRowContext(ctx, `
 			SELECT id, user_id, couple_id, tag, mode, target_minutes, actual_minutes, is_dual_sync,
 			       coins_earned, satiety_drain, status, started_at, ended_at
