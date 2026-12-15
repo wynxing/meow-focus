@@ -21,7 +21,12 @@ func main() {
 	cfg := config.Load()
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	st := store.NewMemoryStore()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	st, cleanup := initStore(ctx, logger, cfg)
+	defer cleanup()
+
 	hub := realtime.NewHub(logger)
 	router := apphttp.NewRouter(logger, st, hub)
 
@@ -31,9 +36,6 @@ func main() {
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 0,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	go jobs.RunHungerTicker(ctx, logger, st)
 
@@ -50,4 +52,20 @@ func main() {
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
 	logger.Info("meow-focus server exited cleanly")
+}
+
+func initStore(ctx context.Context, logger *slog.Logger, cfg config.Config) (store.Store, func()) {
+	usePostgres := cfg.StoreDriver == "postgres" || (cfg.StoreDriver == "auto" && config.HasExplicitDatabaseURL())
+	if !usePostgres {
+		logger.Info("using in-memory store", "store_driver", cfg.StoreDriver)
+		return store.NewMemoryStore(), func() {}
+	}
+
+	ps, err := store.NewPostgresStore(ctx, cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("failed to initialize postgres store", "error", err)
+		os.Exit(1)
+	}
+	logger.Info("using postgres store with migrations applied")
+	return ps, func() { _ = ps.Close() }
 }
