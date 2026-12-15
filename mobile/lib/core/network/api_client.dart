@@ -50,10 +50,23 @@ class ApiClient {
             : null,
       );
 
+  static bool isNotPairedError(Object error) {
+    if (error is! DioException) return false;
+    final data = error.response?.data;
+    if (error.response?.statusCode == 422 && data is Map<String, dynamic>) {
+      final errText = data['error'] as String? ?? '';
+      return errText.contains('no active couple');
+    }
+    return false;
+  }
+
   static String describeError(Object error) {
     if (error is DioException) {
       if (error.response?.statusCode == 401) {
         return '登录状态已失效，请重新连接登录';
+      }
+      if (error.response?.statusCode == 403) {
+        return '没有权限执行该操作';
       }
       final data = error.response?.data;
       if (data is Map<String, dynamic>) {
@@ -66,7 +79,31 @@ class ApiClient {
             return '不能输入自己的配对码哦';
           }
           if (errText.contains('already paired')) {
-            return '这个配对码已经配对过啦';
+            return '当前已有共养中的猫咪，或该配对码已被使用';
+          }
+          if (errText.contains('no active couple')) {
+            return '当前还没有领养或配对猫咪，先去配对设置吧';
+          }
+          if (errText.contains('insufficient coins')) {
+            return '金币不够啦，先专注一个番茄钟赚点吧';
+          }
+          if (errText.contains('insufficient inventory')) {
+            return '共享背包里没有这份食物了，先去商店买点吧';
+          }
+          if (errText.contains('nudge is on cooldown')) {
+            return '6 小时内已经轻戳过 TA 啦，稍后再试';
+          }
+          if (errText.contains('already owned')) {
+            return '这项小屋物品已经拥有啦，可直接摆放到小屋';
+          }
+          if (errText.contains('not in unbind cooling')) {
+            return '当前已不在解绑冷静期中';
+          }
+          if (errText.contains('target minutes must be between')) {
+            return '单次专注时长需在 10 到 120 分钟之间';
+          }
+          if (errText.contains('not found')) {
+            return '未找到对应记录或配对码不存在';
           }
           return errText;
         }
@@ -128,6 +165,15 @@ class ApiClient {
     final res = await dio.post<Map<String, dynamic>>(
       '/couples/unbind',
       data: {'immediate': immediate},
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> cancelUnbind() async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/couples/unbind/cancel',
+      data: const <String, dynamic>{},
       options: _authOptions(),
     );
     return res.data ?? {};

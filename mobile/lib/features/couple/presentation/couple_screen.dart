@@ -1,19 +1,51 @@
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 
-class CoupleScreen extends ConsumerWidget {
+class CoupleScreen extends ConsumerStatefulWidget {
   const CoupleScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CoupleScreen> createState() => _CoupleScreenState();
+}
+
+class _CoupleScreenState extends ConsumerState<CoupleScreen> {
+  bool _actionBusy = false;
+
+  Future<bool> _confirmUnbind(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('确认发起解绑？'),
+        content: const Text(
+          '发起后将进入 24 小时冷静期，期间双方随时可以撤销；冷静期结束后猫咪将封存入纪念相册，个人专注记录与金币保留。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('先不解绑'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('发起解绑'),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(appControllerProvider);
     final controller = ref.read(appControllerProvider.notifier);
+    final hasCoupleOrCat = !state.isOnline || state.isPaired || state.inviteCode.isNotEmpty;
 
     return Scaffold(
       body: SafeArea(
@@ -47,13 +79,15 @@ class CoupleScreen extends ConsumerWidget {
                     if (state.isOnline)
                       IconButton(
                         tooltip: '刷新最新数据',
-                        onPressed: () async {
-                          final ok = await controller.syncFromServer();
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(ok ? '已从后端同步最新状态' : '同步失败，请检查网络')),
-                          );
-                        },
+                        onPressed: _actionBusy
+                            ? null
+                            : () async {
+                                final ok = await controller.syncFromServer();
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(ok ? '已从后端同步最新状态' : '当前未配对或网络异常')),
+                                );
+                              },
                         icon: const Icon(Icons.refresh_rounded),
                       ),
                     TextButton(onPressed: () => context.go('/pairing'), child: const Text('配对设置')),
@@ -70,7 +104,25 @@ class CoupleScreen extends ConsumerWidget {
                   children: [
                     _metric('共养天数', '${state.daysTogether}天'),
                     _metric('双人同频', '${state.totalDualSyncs}次'),
-                    _metric('配对码', state.inviteCode.isEmpty ? '未领养' : state.inviteCode),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: state.inviteCode.isEmpty
+                          ? null
+                          : () async {
+                              await Clipboard.setData(ClipboardData(text: state.inviteCode));
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('已复制配对码：${state.inviteCode}')),
+                              );
+                            },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        child: _metric(
+                          state.inviteCode.isEmpty ? '配对码' : '配对码(点击复制)',
+                          state.inviteCode.isEmpty ? '未领养' : state.inviteCode,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -84,53 +136,92 @@ class CoupleScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 14),
-            Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    title: const Text('轻轻戳一戳 TA'),
-                    subtitle: const Text('发送实时提醒，喊对方一起专注或喂猫'),
-                    trailing: FilledButton.tonal(
-                      onPressed: () async {
-                        final msg = await controller.nudgePartner();
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-                      },
-                      child: const Text('戳一戳'),
-                    ),
+            if (!hasCoupleOrCat)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.pets_rounded, color: AppTheme.dustyPeach),
+                  title: const Text('当前还没有共养猫咪'),
+                  subtitle: const Text('去配对设置领养一只小猫，或输入另一半的配对码加入小屋'),
+                  trailing: FilledButton(
+                    onPressed: () => context.go('/pairing'),
+                    child: const Text('去配对'),
                   ),
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    title: const Text('假期小窝模式（48小时暂停掉饱腹）'),
-                    subtitle: const Text('出差或闭关备考时开启，防止猫猫饿哭'),
-                    value: state.cat.vacationActive,
-                    onChanged: (_) async {
-                      final err = await controller.toggleVacationMode();
-                      if (err != null && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                      }
-                    },
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    title: Text(
-                      state.unbindCooling ? '解绑冷静期中（24小时后生效）' : '解除共同领养',
-                      style: const TextStyle(color: AppTheme.cocoaText),
+                ),
+              )
+            else
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      title: const Text('轻轻戳一戳 TA'),
+                      subtitle: const Text('发送实时提醒，喊对方一起专注或喂猫'),
+                      trailing: FilledButton.tonal(
+                        onPressed: _actionBusy
+                            ? null
+                            : () async {
+                                setState(() => _actionBusy = true);
+                                final msg = await controller.nudgePartner();
+                                if (!mounted) return;
+                                setState(() => _actionBusy = false);
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                              },
+                        child: const Text('戳一戳'),
+                      ),
                     ),
-                    subtitle: const Text('保留个人专注记录与金币，原猫咪封存入纪念相册'),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        final err = await controller.requestUnbind();
-                        if (err != null && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                        }
-                      },
-                      child: Text(state.unbindCooling ? '撤销解绑' : '发起解绑'),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      title: const Text('假期小窝模式（48小时暂停掉饱腹）'),
+                      subtitle: const Text('出差或闭关备考时开启，防止猫猫饿哭'),
+                      value: state.cat.vacationActive,
+                      onChanged: _actionBusy
+                          ? null
+                          : (_) async {
+                              setState(() => _actionBusy = true);
+                              final err = await controller.toggleVacationMode();
+                              if (!mounted) return;
+                              setState(() => _actionBusy = false);
+                              if (err != null) {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                              }
+                            },
                     ),
-                  ),
-                ],
+                    const Divider(height: 1),
+                    ListTile(
+                      title: Text(
+                        state.unbindCooling ? '解绑冷静期中（24小时后生效）' : '解除共同领养',
+                        style: const TextStyle(color: AppTheme.cocoaText),
+                      ),
+                      subtitle: Text(
+                        state.unbindCooling
+                            ? '冷静期内双方均可点右侧撤销解绑，恢复共同领养'
+                            : '保留个人专注记录与金币，原猫咪封存入纪念相册',
+                      ),
+                      trailing: TextButton(
+                        onPressed: _actionBusy
+                            ? null
+                            : () async {
+                                if (state.unbindCooling) {
+                                  setState(() => _actionBusy = true);
+                                  final msg = await controller.cancelUnbind();
+                                  if (!mounted) return;
+                                  setState(() => _actionBusy = false);
+                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                                } else {
+                                  final ok = await _confirmUnbind(context);
+                                  if (!ok || !mounted) return;
+                                  setState(() => _actionBusy = true);
+                                  final msg = await controller.requestUnbind();
+                                  if (!mounted) return;
+                                  setState(() => _actionBusy = false);
+                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                                }
+                              },
+                        child: Text(state.unbindCooling ? '撤销解绑' : '发起解绑'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             const SizedBox(height: 16),
             const Text('最近投喂与黑板留言', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
             const SizedBox(height: 8),
