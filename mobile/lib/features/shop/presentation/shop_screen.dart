@@ -1,3 +1,5 @@
+// Defer standalone material_ui migration until plugin ecosystem stabilizes.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -37,7 +39,7 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: AppTheme.honeyGold.withOpacity(0.35),
+                      color: AppTheme.honeyGold.withValues(alpha: 0.35),
                       borderRadius: BorderRadius.circular(18),
                     ),
                     child: Text('🪙 ${state.self.coins}',

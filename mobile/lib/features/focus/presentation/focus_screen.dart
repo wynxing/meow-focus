@@ -1,3 +1,5 @@
+// Defer standalone material_ui migration until plugin ecosystem stabilizes.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,7 +27,7 @@ class FocusScreen extends ConsumerWidget {
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(color: appState.partner.isFocusingNow ? AppTheme.sageGreen.withOpacity(0.24) : Colors.white.withOpacity(0.85), borderRadius: BorderRadius.circular(20)),
+                decoration: BoxDecoration(color: appState.partner.isFocusingNow ? AppTheme.sageGreen.withValues(alpha: 0.24) : Colors.white.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(20)),
                 child: Row(
                   children: [
                     Icon(appState.partner.isFocusingNow ? Icons.people_alt_rounded : Icons.hourglass_empty_rounded, color: AppTheme.cocoaText, size: 20),
@@ -38,7 +40,7 @@ class FocusScreen extends ConsumerWidget {
               Container(
                 width: 240,
                 height: 240,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(0.92), border: Border.all(color: AppTheme.dustyPeach.withOpacity(0.6), width: 6), boxShadow: [BoxShadow(color: AppTheme.lavenderShadow.withOpacity(0.45), blurRadius: 18, offset: const Offset(0, 6))]),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.92), border: Border.all(color: AppTheme.dustyPeach.withValues(alpha: 0.6), width: 6), boxShadow: [BoxShadow(color: AppTheme.lavenderShadow.withValues(alpha: 0.45), blurRadius: 18, offset: const Offset(0, 6))]),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
