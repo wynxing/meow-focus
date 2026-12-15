@@ -83,6 +83,8 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                                       width: 34,
                                       height: 34,
                                       fit: BoxFit.contain,
+                                      errorBuilder: (_, __, ___) => Text(_emojiFor(item.category),
+                                          style: const TextStyle(fontSize: 22)),
                                     )
                                   : Text(_emojiFor(item.category),
                                       style: const TextStyle(fontSize: 22)),
@@ -125,14 +127,19 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                                 inv != null &&
                                 inv.quantity > 0)
                               OutlinedButton(
-                                onPressed: () =>
-                                    controller.toggleEquipDecor(item.id),
+                                onPressed: () async {
+                                  final err = await controller.toggleEquipDecor(item.id);
+                                  if (err != null && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                                  }
+                                },
                                 child: Text(inv.isEquipped ? '收起' : '摆上'),
                               )
                             else
                               FilledButton(
-                                onPressed: () {
-                                  final msg = controller.buyItem(item.id);
+                                onPressed: () async {
+                                  final msg = await controller.buyItem(item.id);
+                                  if (!context.mounted) return;
                                   ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(content: Text(msg)));
                                 },

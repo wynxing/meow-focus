@@ -61,25 +61,54 @@ class FocusScreen extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: timerState.isRunning
-                          ? () {
-                              timerCtrl.abort();
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已提前结束专注，本次不扣猫咪额外饱腹度')));
-                            }
-                          : () => timerCtrl.start(() {
-                                final msg = appCtrl.completeFocusSession(minutes: timerState.targetMinutes, dualSync: appState.partner.isFocusingNow);
-                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-                              }),
+                      onPressed: timerState.isStarting
+                          ? null
+                          : timerState.isRunning
+                              ? () async {
+                                  timerCtrl.abort();
+                                  await appCtrl.abortFocusOnServer();
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已提前结束专注，本次不扣猫咪额外饱腹度')));
+                                }
+                              : () async {
+                                  timerCtrl.setStarting(true);
+                                  final startErr = await appCtrl.startFocusOnServer(
+                                    tag: timerState.selectedTag,
+                                    targetMinutes: timerState.targetMinutes,
+                                  );
+                                  timerCtrl.setStarting(false);
+                                  if (startErr != null) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法开始专注：$startErr')));
+                                    }
+                                    return;
+                                  }
+                                  if (!context.mounted) return;
+                                  timerCtrl.start(() async {
+                                    final msg = await appCtrl.completeFocusSession(
+                                      minutes: timerState.targetMinutes,
+                                      dualSync: appState.partner.isFocusingNow,
+                                    );
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                                  });
+                                },
                       style: FilledButton.styleFrom(backgroundColor: timerState.isRunning ? AppTheme.warmPencilLine : AppTheme.dustyPeach, padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
                       icon: Icon(timerState.isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded),
-                      label: Text(timerState.isRunning ? '放弃本次专注' : '开始番茄钟', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                      label: Text(
+                        timerState.isStarting
+                            ? '启动中...'
+                            : (timerState.isRunning ? '放弃本次专注' : '开始番茄钟'),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
                   if (!timerState.isRunning) ...[
                     const SizedBox(width: 10),
                     OutlinedButton(
-                      onPressed: () {
-                        final msg = appCtrl.completeFocusSession(minutes: timerState.targetMinutes, dualSync: appState.partner.isFocusingNow);
+                      onPressed: () async {
+                        final msg = await appCtrl.completeFocusSession(minutes: timerState.targetMinutes, dualSync: appState.partner.isFocusingNow);
+                        if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
                       },
                       style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
