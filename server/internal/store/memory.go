@@ -438,7 +438,7 @@ func (m *MemoryStore) PetCat(userID int64) (PetResult, error) {
 		Cat:         *cat,
 		MoodAdded:   moodAdded,
 		PetsLeftDay: domain.MaxPetsPerDay - u.DailyPetCount,
-	}
+	}, nil
 }
 
 func (m *MemoryStore) NudgePartner(userID int64) (int64, error) {
@@ -780,13 +780,13 @@ func (m *MemoryStore) hasDualSyncOverlapLocked(sess *domain.FocusSession, finish
 		if other.Status == "aborted" {
 			continue
 		}
-		otherEnd := finishTime
-		if other.EndedAt != nil {
-			otherEnd = *other.EndedAt
-		}
 		overlapStart := sess.StartedAt
 		if other.StartedAt.After(overlapStart) {
 			overlapStart = other.StartedAt
+		}
+		otherEnd := finishTime
+		if other.EndedAt != nil {
+			otherEnd = *other.EndedAt
 		}
 		overlapEnd := finishTime
 		if otherEnd.Before(overlapEnd) {
