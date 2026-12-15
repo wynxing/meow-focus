@@ -48,6 +48,7 @@ jobs:
             flutter create . --platforms=android --org com.wynxing --project-name meow_focus
           fi
           flutter pub get
+          dart run tool/patch_android_manifest.dart
           flutter analyze
           flutter test
           flutter build apk --release
