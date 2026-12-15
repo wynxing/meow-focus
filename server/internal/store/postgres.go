@@ -1046,7 +1046,7 @@ func (p *PostgresStore) findUserByNicknameTx(ctx context.Context, tx *sql.Tx, ni
 	row := tx.QueryRowContext(ctx, `
 		SELECT id, nickname, avatar_url, coins, daily_focus_minutes, daily_coin_minutes,
 		       COALESCE(TO_CHAR(daily_coin_date, 'YYYY-MM-DD'), ''), daily_feed_count, daily_pet_count, created_at
-		FROM users WHERE LOWER(nickname) = LOWER($1) FOR UPDATE LIMIT 1`, nickname)
+		FROM users WHERE LOWER(nickname) = LOWER($1) LIMIT 1 FOR UPDATE`, nickname)
 	return scanUser(row)
 }
 

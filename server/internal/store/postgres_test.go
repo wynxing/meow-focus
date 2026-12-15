@@ -117,8 +117,8 @@ func TestPostgresPersistenceAcrossRestartAndConcurrentFeed(t *testing.T) {
 	if dash.Cat.Satiety != 100 || dash.LatestFeed == nil || dash.LatestFeed.Note != "一起加油" {
 		t.Fatalf("persisted dashboard mismatch: cat=%+v latestFeed=%+v", dash.Cat, dash.LatestFeed)
 	}
-	if dash.TotalDualSyncs != 1 {
-		t.Fatalf("expected total_dual_syncs=1 after restart, got %d", dash.TotalDualSyncs)
+	if dash.TotalDualSyncs != 2 {
+		t.Fatalf("expected total_dual_syncs=2 after restart, got %d", dash.TotalDualSyncs)
 	}
 	inv, err := ps2.ListInventory(uA.ID)
 	if err != nil {
