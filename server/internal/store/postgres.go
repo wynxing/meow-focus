@@ -109,13 +109,7 @@ func (p *PostgresStore) LoginOrCreateUser(nickname string) (domain.User, error) 
 		u, err := p.findUserByNicknameTx(ctx, tx, nickname)
 		if errors.Is(err, ErrNotFound) {
 			today := now.Format("2006-01-02")
-			if _, err := tx.ExecContext(ctx, `
-			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
-			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
-			return err
-		}
-
-		row := tx.QueryRowContext(ctx, `
+			row := tx.QueryRowContext(ctx, `
 				INSERT INTO users (nickname, daily_coin_date)
 				VALUES ($1, $2::date)
 				RETURNING id, nickname, avatar_url, coins, daily_focus_minutes, daily_coin_minutes,
@@ -290,13 +284,7 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 			return err
 		}
 		if immediate || (cp.Status == "cooling" && cp.UnbindRequestedBy != nil && *cp.UnbindRequestedBy != userID) {
-			if _, err := tx.ExecContext(ctx, `
-			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
-			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
-			return err
-		}
-
-		row := tx.QueryRowContext(ctx, `
+			row := tx.QueryRowContext(ctx, `
 				UPDATE couples SET status = 'archived'
 				WHERE id = $1
 				RETURNING id, user_a_id, user_b_id, invite_code, status, unbind_requested_by, unbind_effective_at, created_at`,
@@ -306,12 +294,6 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 			return err
 		}
 		effectiveAt := now.Add(domain.UnbindCooldown)
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
-			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
-			return err
-		}
-
 		row := tx.QueryRowContext(ctx, `
 			UPDATE couples
 			SET status = 'cooling', unbind_requested_by = $1, unbind_effective_at = $2
@@ -735,12 +717,6 @@ func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (dom
 	var updatedCat *domain.Cat
 
 	err := p.withTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
-			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
-			return err
-		}
-
 		row := tx.QueryRowContext(ctx, `
 			SELECT id, user_id, couple_id, tag, mode, target_minutes, actual_minutes, is_dual_sync,
 			       coins_earned, satiety_drain, status, started_at, ended_at
@@ -841,12 +817,6 @@ func (p *PostgresStore) AbortFocus(userID, sessionID int64) (domain.FocusSession
 	var sess domain.FocusSession
 
 	err := p.withTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
-			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
-			return err
-		}
-
 		row := tx.QueryRowContext(ctx, `
 			SELECT id, user_id, couple_id, tag, mode, target_minutes, actual_minutes, is_dual_sync,
 			       coins_earned, satiety_drain, status, started_at, ended_at
