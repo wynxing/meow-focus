@@ -48,80 +48,125 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final slotSpec = AssetManifest.catSlots[widget.actionState]!;
     final isNight = widget.lightingMode == RoomLightingMode.night;
+    final catAsset = AssetManifest.catSpriteAsset(widget.cat.breed, widget.actionState);
+    final starryWallAsset = AssetManifest.decorSlots['decor_starry_wall']?.imageAsset;
+    final stageScale = 0.86 + (widget.cat.stage - 1) * 0.06;
 
     return AspectRatio(
       aspectRatio: 1,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          CustomPaint(
-            size: Size.infinite,
-            painter: _IsometricGouacheRoomPainter(
-              isNight: isNight,
-              showStarryWall: widget.showStarryWall,
-              isEmptyBowl: widget.cat.satiety <= 20,
-            ),
-          ),
-          Positioned(
-            bottom: widget.actionState == CatActionState.hungryBox ? 92 : 96,
-            right: widget.actionState == CatActionState.hungryBox ? 56 : null,
-            child: GestureDetector(
-              onTap: widget.onTapCat,
-              child: AnimatedBuilder(
-                animation: _breathCtrl,
-                builder: (context, child) {
-                  final scaleY = 1.0 + 0.03 * math.sin(_breathCtrl.value * math.pi);
-                  return Transform.scale(scaleY: scaleY, child: child);
-                },
-                child: slotSpec.hasExternalAsset && slotSpec.imageAsset != null
-                    ? Image.asset(slotSpec.imageAsset!, width: 112, height: 112)
-                    : _PlaceholderGouacheCat(breed: widget.cat.breed, actionState: widget.actionState, stage: widget.cat.stage),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 42,
-            right: 54,
-            child: GestureDetector(
-              onTap: widget.onTapBowl,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppTheme.creamPaper.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.warmPencilLine.withValues(alpha: 0.4)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.edit_note_rounded, size: 15, color: AppTheme.cocoaText),
-                    const SizedBox(width: 4),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 135),
-                      child: Text(widget.latestNote, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppTheme.cocoaText)),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final isHungryBox = widget.actionState == CatActionState.hungryBox;
+          final catSize = (isHungryBox ? w * 0.25 : w * 0.29) * stageScale;
+
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 350),
+                  child: Image.asset(
+                    AssetManifest.roomBackgroundAsset(widget.lightingMode),
+                    key: ValueKey(widget.lightingMode),
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => CustomPaint(
+                      size: Size.infinite,
+                      painter: _IsometricGouacheRoomPainter(
+                        isNight: isNight,
+                        showStarryWall: widget.showStarryWall,
+                        isEmptyBowl: widget.cat.satiety <= 20,
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
-          if (widget.actionState == CatActionState.hungryBox)
-            Positioned(
-              top: 120,
-              right: 56,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppTheme.creamPaper,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppTheme.warmPencilLine.withValues(alpha: 0.5)),
+              if (widget.showStarryWall && starryWallAsset != null)
+                Positioned(
+                  right: w * 0.22,
+                  top: w * 0.27,
+                  child: Image.asset(
+                    starryWallAsset,
+                    width: w * 0.16,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
                 ),
-                child: const Text('🐟 饿肚肚了', style: TextStyle(fontSize: 11)),
+              Positioned(
+                left: isHungryBox ? w * 0.59 : w * 0.28,
+                top: isHungryBox ? w * 0.44 : w * 0.47,
+                child: GestureDetector(
+                  onTap: widget.onTapCat,
+                  child: AnimatedBuilder(
+                    animation: _breathCtrl,
+                    builder: (context, child) {
+                      final scaleY = 1.0 + 0.03 * math.sin(_breathCtrl.value * math.pi);
+                      return Transform.scale(scaleY: scaleY, child: child);
+                    },
+                    child: catAsset != null
+                        ? Image.asset(
+                            catAsset,
+                            width: catSize,
+                            height: catSize,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => _PlaceholderGouacheCat(
+                              breed: widget.cat.breed,
+                              actionState: widget.actionState,
+                              stage: widget.cat.stage,
+                            ),
+                          )
+                        : _PlaceholderGouacheCat(
+                            breed: widget.cat.breed,
+                            actionState: widget.actionState,
+                            stage: widget.cat.stage,
+                          ),
+                  ),
+                ),
               ),
-            ),
-        ],
+              Positioned(
+                bottom: w * 0.09,
+                right: w * 0.12,
+                child: GestureDetector(
+                  onTap: widget.onTapBowl,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppTheme.creamPaper.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppTheme.warmPencilLine.withValues(alpha: 0.4)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.edit_note_rounded, size: 15, color: AppTheme.cocoaText),
+                        const SizedBox(width: 4),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 135),
+                          child: Text(widget.latestNote, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppTheme.cocoaText)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (isHungryBox)
+                Positioned(
+                  top: w * 0.34,
+                  right: w * 0.14,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: AppTheme.creamPaper,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppTheme.warmPencilLine.withValues(alpha: 0.5)),
+                    ),
+                    child: const Text('🐟 饿肚肚了', style: TextStyle(fontSize: 11)),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
