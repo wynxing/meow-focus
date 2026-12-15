@@ -1,6 +1,7 @@
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -22,6 +23,8 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   final _codeCtrl = TextEditingController();
   String _selectedBreed = 'orange';
   bool _connecting = false;
+  bool _adopting = false;
+  bool _pairing = false;
 
   @override
   void initState() {
@@ -133,6 +136,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                                       nickname: _nicknameCtrl.text,
                                     );
                                     if (!context.mounted) return;
+                                    _serverCtrl.text = ref.read(appControllerProvider).serverUrl;
                                     setState(() => _connecting = false);
                                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
                                   },
@@ -182,16 +186,54 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            if (state.isOnline && (state.isPaired || state.inviteCode.isNotEmpty))
+              Card(
+                color: AppTheme.sageGreen.withValues(alpha: 0.16),
+                margin: const EdgeInsets.only(bottom: 14),
+                child: ListTile(
+                  title: Text(
+                    state.isPaired
+                        ? '已与 ${state.partner.nickname} 配对成功'
+                        : '当前配对码：${state.inviteCode}',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  subtitle: Text(
+                    state.isPaired
+                        ? '如需更换猫咪或解除配对，请到「我们」页面发起解绑'
+                        : '把邀请码发给另一半，对方输入后即可进入同一间小屋',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: state.inviteCode.isEmpty
+                      ? null
+                      : TextButton.icon(
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: state.inviteCode));
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('已复制配对码：${state.inviteCode}')),
+                            );
+                          },
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          label: const Text('复制'),
+                        ),
+                ),
+              ),
             FilledButton(
-              onPressed: () async {
-                final catName = _catNameCtrl.text.trim().isEmpty ? '团子' : _catNameCtrl.text.trim();
-                final msg = await controller.adoptCat(catName, _selectedBreed);
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-              },
-              child: Text(state.inviteCode.isEmpty
-                  ? '发起领养并生成配对码'
-                  : '发起领养（当前邀请码：${state.inviteCode}）'),
+              onPressed: _adopting
+                  ? null
+                  : () async {
+                      setState(() => _adopting = true);
+                      final catName = _catNameCtrl.text.trim().isEmpty ? '团子' : _catNameCtrl.text.trim();
+                      final msg = await controller.adoptCat(catName, _selectedBreed);
+                      if (!context.mounted) return;
+                      setState(() => _adopting = false);
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                    },
+              child: Text(_adopting
+                  ? '提交中...'
+                  : (state.inviteCode.isEmpty
+                      ? '发起领养并生成配对码'
+                      : '发起领养（当前邀请码：${state.inviteCode}）')),
             ),
             const SizedBox(height: 24),
             const Divider(),
@@ -209,16 +251,20 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
             ),
             const SizedBox(height: 12),
             OutlinedButton(
-              onPressed: () async {
-                final err = await controller.completePairing(_codeCtrl.text);
-                if (!context.mounted) return;
-                if (err != null) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                  return;
-                }
-                context.go('/room');
-              },
-              child: const Text('输入配对码并进入小屋'),
+              onPressed: _pairing
+                  ? null
+                  : () async {
+                      setState(() => _pairing = true);
+                      final err = await controller.completePairing(_codeCtrl.text);
+                      if (!context.mounted) return;
+                      setState(() => _pairing = false);
+                      if (err != null) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                        return;
+                      }
+                      context.go('/room');
+                    },
+              child: Text(_pairing ? '配对中...' : '输入配对码并进入小屋'),
             ),
           ],
         ),

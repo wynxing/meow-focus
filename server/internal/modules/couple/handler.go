@@ -68,6 +68,26 @@ func RegisterRoutes(mux *http.ServeMux, st store.Store, hub *realtime.Hub) {
 			httpx.WriteError(w, err)
 			return
 		}
+		evtType := "couple_unbind_updated"
+		if cp.Status == "archived" {
+			evtType = "couple_archived"
+		}
+		hub.NotifyCouple(cp.ID, evtType, map[string]any{"couple": cp})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"couple": cp})
+	})
+
+	mux.HandleFunc("POST /api/v1/couples/unbind/cancel", func(w http.ResponseWriter, r *http.Request) {
+		userID, err := httpx.RequireUserID(r)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		cp, err := st.CancelUnbind(userID)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		hub.NotifyCouple(cp.ID, "couple_unbind_updated", map[string]any{"couple": cp})
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"couple": cp})
 	})
 

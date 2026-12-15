@@ -1,3 +1,4 @@
+import 'dart:async';
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -31,6 +32,10 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(focusTimerProvider.notifier).syncClock();
+      final appState = ref.read(appControllerProvider);
+      if (appState.isOnline) {
+        unawaited(ref.read(appControllerProvider.notifier).syncFromServer());
+      }
     }
   }
 
@@ -154,7 +159,9 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
                       (m) => ChoiceChip(
                         label: Text('${m}m'),
                         selected: timerState.targetMinutes == m,
-                        onSelected: (_) => timerCtrl.selectPreset(m),
+                        onSelected: (timerState.isRunning || timerState.isStarting)
+                            ? null
+                            : (_) => timerCtrl.selectPreset(m),
                       ),
                     )
                     .toList(),

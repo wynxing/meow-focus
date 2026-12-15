@@ -32,7 +32,7 @@ func WriteError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, store.ErrForbidden):
 		status = http.StatusForbidden
-	case errors.Is(err, store.ErrAlreadyPaired), errors.Is(err, store.ErrCatAlreadyFull), errors.Is(err, store.ErrNudgeCooldown):
+	case errors.Is(err, store.ErrAlreadyPaired), errors.Is(err, store.ErrCatAlreadyFull), errors.Is(err, store.ErrNudgeCooldown), errors.Is(err, store.ErrNotCooling), errors.Is(err, store.ErrAlreadyOwned):
 		status = http.StatusConflict
 	case errors.Is(err, store.ErrNotPaired), errors.Is(err, store.ErrInsufficientCoins), errors.Is(err, store.ErrInsufficientItem):
 		status = http.StatusUnprocessableEntity

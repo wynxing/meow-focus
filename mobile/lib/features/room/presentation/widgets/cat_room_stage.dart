@@ -15,6 +15,8 @@ class CatRoomStage extends StatefulWidget {
     required this.lightingMode,
     required this.latestNote,
     required this.showStarryWall,
+    this.showSunflowerBed = false,
+    this.showFeatherToy = false,
     required this.onTapCat,
     required this.onTapBowl,
   });
@@ -24,6 +26,8 @@ class CatRoomStage extends StatefulWidget {
   final RoomLightingMode lightingMode;
   final String latestNote;
   final bool showStarryWall;
+  final bool showSunflowerBed;
+  final bool showFeatherToy;
   final VoidCallback onTapCat;
   final VoidCallback onTapBowl;
 
@@ -51,6 +55,8 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
     final isNight = widget.lightingMode == RoomLightingMode.night;
     final catAsset = AssetManifest.catSpriteAsset(widget.cat.breed, widget.actionState);
     final starryWallAsset = AssetManifest.decorSlots['decor_starry_wall']?.imageAsset;
+    final sunflowerBedAsset = AssetManifest.decorSlots['decor_sunflower_bed']?.imageAsset;
+    final featherToyAsset = AssetManifest.decorSlots['toy_feather']?.imageAsset;
     final stageScale = 0.86 + (widget.cat.stage - 1) * 0.06;
 
     return AspectRatio(
@@ -89,6 +95,28 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
                   child: Image.asset(
                     starryWallAsset,
                     width: w * 0.16,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                ),
+              if (widget.showSunflowerBed && sunflowerBedAsset != null)
+                Positioned(
+                  left: w * 0.14,
+                  bottom: w * 0.17,
+                  child: Image.asset(
+                    sunflowerBedAsset,
+                    width: w * 0.24,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                ),
+              if (widget.showFeatherToy && featherToyAsset != null)
+                Positioned(
+                  right: w * 0.20,
+                  bottom: w * 0.20,
+                  child: Image.asset(
+                    featherToyAsset,
+                    width: w * 0.17,
                     fit: BoxFit.contain,
                     errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                   ),
@@ -158,7 +186,7 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
                       color: AppTheme.creamPaper,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: AppTheme.warmPencilLine.withValues(alpha: 0.5)),
                     ),
                     child: const Text('🐟 饿肚肚了', style: TextStyle(fontSize: 11)),
