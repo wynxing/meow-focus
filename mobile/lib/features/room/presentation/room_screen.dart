@@ -86,6 +86,51 @@ class RoomScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
+              if (state.cat.satiety <= 20)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Material(
+                    color: AppTheme.dustyPeach.withValues(alpha: 0.24),
+                    borderRadius: BorderRadius.circular(14),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Text('🐟', style: TextStyle(fontSize: 18)),
+                      title: Text(
+                        state.cat.satiety <= 0
+                            ? '${state.cat.name} 饿到躲进纸箱啦，喂一口小鱼干哄好它'
+                            : '${state.cat.name} 肚子咕噜叫了（饱腹 ${state.cat.satiety}%）',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      trailing: TextButton(
+                        onPressed: () => _openFeedSheet(context, ref),
+                        child: const Text('去喂食'),
+                      ),
+                    ),
+                  ),
+                ),
+              if (state.showWelcomeGuide)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Material(
+                    color: AppTheme.creamPaper,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: AppTheme.warmPencilLine.withValues(alpha: 0.25)),
+                    ),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.tips_and_updates_rounded, size: 18, color: AppTheme.honeyGold),
+                      title: const Text(
+                        '小提示：专注赚金币买粮，点小猫摸头加心情，点右下角便签可投喂留言',
+                        style: TextStyle(fontSize: 11, color: AppTheme.cocoaText),
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        onPressed: controller.dismissWelcomeGuide,
+                      ),
+                    ),
+                  ),
+                ),
               if (state.lastRealtimeNotice != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
