@@ -187,11 +187,6 @@ func (m *MemoryStore) PairByInviteCode(userID int64, inviteCode string) (domain.
 	if _, ok := m.users[userID]; !ok {
 		return domain.Couple{}, domain.Cat{}, ErrNotFound
 	}
-	if cid, ok := m.userCouple[userID]; ok {
-		if cp := m.couples[cid]; cp != nil && cp.Status != "archived" {
-			return domain.Couple{}, domain.Cat{}, ErrAlreadyPaired
-		}
-	}
 
 	coupleID, ok := m.inviteIndex[inviteCode]
 	if !ok {
@@ -206,6 +201,11 @@ func (m *MemoryStore) PairByInviteCode(userID int64, inviteCode string) (domain.
 	}
 	if cp.Status != "pending" {
 		return domain.Couple{}, domain.Cat{}, ErrAlreadyPaired
+	}
+	if cid, ok := m.userCouple[userID]; ok {
+		if existing := m.couples[cid]; existing != nil && existing.Status != "archived" {
+			return domain.Couple{}, domain.Cat{}, ErrAlreadyPaired
+		}
 	}
 
 	cp.UserBID = &userID
