@@ -12,6 +12,7 @@ dependencies:
   flutter_riverpod: ^2.6.1
   go_router: ^14.6.2
   dio: ^5.7.0
+  audioplayers: ^6.4.0
   # 2.5D 骨骼动画渲染（资源到位后启用）
   # rive: ^0.13.17
 

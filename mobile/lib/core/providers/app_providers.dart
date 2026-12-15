@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../assets/asset_manifest.dart';
+import '../audio/sound_service.dart';
 import '../models/app_models.dart';
 import '../network/api_client.dart';
 
@@ -24,6 +25,7 @@ class AppViewState {
     this.serverUrl = 'http://localhost:8080/api/v1',
     this.activeFocusSessionId,
     this.lastRealtimeNotice,
+    this.showWelcomeGuide = true,
   });
 
   final CatState cat;
@@ -43,6 +45,7 @@ class AppViewState {
   final String serverUrl;
   final int? activeFocusSessionId;
   final String? lastRealtimeNotice;
+  final bool showWelcomeGuide;
 
   CatActionState get currentCatAction {
     if (cat.satiety <= 0 || cat.visualStatus == 'hiding_box') {
@@ -84,6 +87,7 @@ class AppViewState {
     bool clearActiveFocusSession = false,
     String? lastRealtimeNotice,
     bool clearRealtimeNotice = false,
+    bool? showWelcomeGuide,
   }) {
     return AppViewState(
       cat: cat ?? this.cat,
@@ -107,6 +111,7 @@ class AppViewState {
       lastRealtimeNotice: clearRealtimeNotice
           ? null
           : (lastRealtimeNotice ?? this.lastRealtimeNotice),
+      showWelcomeGuide: showWelcomeGuide ?? this.showWelcomeGuide,
     );
   }
 }
@@ -164,6 +169,10 @@ class AppController extends StateNotifier<AppViewState> {
 
   void clearRealtimeNotice() {
     state = state.copyWith(clearRealtimeNotice: true);
+  }
+
+  void dismissWelcomeGuide() {
+    state = state.copyWith(showWelcomeGuide: false);
   }
 
   Future<String> connectAndLogin({
@@ -690,8 +699,14 @@ class FocusTimerState {
 }
 
 class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
-  FocusTimerNotifier() : super(const FocusTimerState());
+  FocusTimerNotifier({SoundService? soundService})
+      : _sound = soundService ?? AudioplayersSoundService(),
+        super(const FocusTimerState());
+
+  final SoundService _sound;
   Timer? _timer;
+  DateTime? _endsAt;
+  void Function()? _onComplete;
 
   void selectPreset(int minutes) {
     if (state.isRunning || state.isStarting) return;
@@ -699,33 +714,77 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   }
 
   void selectTag(String tag) => state = state.copyWith(selectedTag: tag);
-  void selectNoise(String noise) => state = state.copyWith(selectedNoise: noise);
+
+  void selectNoise(String noise) {
+    state = state.copyWith(selectedNoise: noise);
+    if (state.isRunning) {
+      unawaited(_sound.playWhiteNoise(noise));
+    }
+  }
+
   void setStarting(bool starting) => state = state.copyWith(isStarting: starting);
 
   void start(void Function() onComplete) {
     _timer?.cancel();
-    state = state.copyWith(isRunning: true);
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (state.remainingSeconds <= 1) {
-        _timer?.cancel();
-        state = state.copyWith(isRunning: false, remainingSeconds: state.targetMinutes * 60);
-        onComplete();
-      } else {
-        state = state.copyWith(remainingSeconds: state.remainingSeconds - 1);
-      }
-    });
+    _onComplete = onComplete;
+    _endsAt = DateTime.now().add(Duration(seconds: state.targetMinutes * 60));
+    state = state.copyWith(
+      isRunning: true,
+      remainingSeconds: state.targetMinutes * 60,
+    );
+    unawaited(_sound.playWhiteNoise(state.selectedNoise));
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => syncClock());
+  }
+
+  void syncClock() {
+    if (!state.isRunning || _endsAt == null) return;
+    final left = _endsAt!.difference(DateTime.now()).inSeconds;
+    if (left <= 0) {
+      _finishLocally();
+    } else if (left != state.remainingSeconds) {
+      state = state.copyWith(remainingSeconds: left);
+    }
+  }
+
+  void _finishLocally() {
+    _timer?.cancel();
+    _endsAt = null;
+    final cb = _onComplete;
+    _onComplete = null;
+    state = state.copyWith(
+      isRunning: false,
+      remainingSeconds: state.targetMinutes * 60,
+    );
+    unawaited(_sound.stopWhiteNoise());
+    unawaited(_sound.playCompletionChime());
+    cb?.call();
   }
 
   void abort() {
     _timer?.cancel();
-    state = state.copyWith(isRunning: false, remainingSeconds: state.targetMinutes * 60);
+    _endsAt = null;
+    _onComplete = null;
+    state = state.copyWith(
+      isRunning: false,
+      remainingSeconds: state.targetMinutes * 60,
+    );
+    unawaited(_sound.stopWhiteNoise());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _sound.dispose();
     super.dispose();
   }
 }
 
-final focusTimerProvider = StateNotifierProvider<FocusTimerNotifier, FocusTimerState>((ref) => FocusTimerNotifier());
+final soundServiceProvider = Provider<SoundService>((ref) {
+  final svc = AudioplayersSoundService();
+  ref.onDispose(svc.dispose);
+  return svc;
+});
+
+final focusTimerProvider = StateNotifierProvider<FocusTimerNotifier, FocusTimerState>(
+  (ref) => FocusTimerNotifier(soundService: ref.watch(soundServiceProvider)),
+);
