@@ -3,13 +3,52 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meow_focus/core/assets/asset_manifest.dart';
+import 'package:meow_focus/core/audio/sound_service.dart';
 import 'package:meow_focus/core/models/app_models.dart';
 import 'package:meow_focus/core/network/api_client.dart';
+import 'package:meow_focus/core/providers/app_providers.dart';
 import 'package:meow_focus/main.dart';
+
+class _FakeSoundService implements SoundService {
+  String? activeNoise;
+  int stopCount = 0;
+  int chimeCount = 0;
+
+  @override
+  Future<void> playWhiteNoise(String label) async {
+    if (label == '关闭') {
+      activeNoise = null;
+      stopCount++;
+    } else {
+      activeNoise = label;
+    }
+  }
+
+  @override
+  Future<void> stopWhiteNoise() async {
+    activeNoise = null;
+    stopCount++;
+  }
+
+  @override
+  Future<void> playCompletionChime() async {
+    chimeCount++;
+  }
+
+  @override
+  void dispose() {}
+}
 
 void main() {
   testWidgets('MeowFocus boots to 2.5D room home shell', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: MeowFocusApp()));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          soundServiceProvider.overrideWithValue(_FakeSoundService()),
+        ],
+        child: const MeowFocusApp(),
+      ),
+    );
     await tester.pump();
 
     expect(find.text('开始专注'), findsOneWidget);
@@ -54,5 +93,24 @@ void main() {
     });
     expect(log.fedByName, '阿丸');
     expect(log.note, '加油');
+  });
+
+  test('FocusTimerNotifier controls white noise lifecycle', () {
+    final sound = _FakeSoundService();
+    final timer = FocusTimerNotifier(soundService: sound);
+    addTearDown(timer.dispose);
+
+    timer.selectNoise('雨声');
+    expect(sound.activeNoise, isNull);
+
+    timer.start(() {});
+    expect(sound.activeNoise, '雨声');
+
+    timer.selectNoise('猫呼噜');
+    expect(sound.activeNoise, '猫呼噜');
+
+    timer.abort();
+    expect(sound.activeNoise, isNull);
+    expect(sound.stopCount, greaterThan(0));
   });
 }
