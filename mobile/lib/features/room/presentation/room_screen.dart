@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/assets/asset_manifest.dart';
-import '../../../../core/providers/app_providers.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../core/assets/asset_manifest.dart';
+import '../../../core/models/app_models.dart';
+import '../../../core/providers/app_providers.dart';
+import '../../../core/theme/app_theme.dart';
 import 'widgets/cat_room_stage.dart';
 
 class RoomScreen extends ConsumerWidget {
@@ -164,6 +165,8 @@ class RoomScreen extends ConsumerWidget {
                     lightingMode: state.lightingMode,
                     latestNote: state.latestNote,
                     showStarryWall: state.isDecorEquipped('decor_starry_wall'),
+                    showSunflowerBed: state.isDecorEquipped('decor_sunflower_bed'),
+                    showFeatherToy: state.isDecorEquipped('toy_feather'),
                     onTapCat: () async {
                       final msg = await controller.petCat();
                       if (!context.mounted) return;
@@ -208,56 +211,62 @@ class RoomScreen extends ConsumerWidget {
     final state = ref.read(appControllerProvider);
     final foodItems = state.inventory.where((e) => (e.category == 'staple' || e.category == 'snack') && e.quantity > 0).toList();
     final noteCtrl = TextEditingController();
+    var isFeeding = false;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppTheme.creamPaper,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: MediaQuery.of(ctx).viewInsets.bottom + 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('选择共享背包食物投喂', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppTheme.cocoaText)),
-            const SizedBox(height: 12),
-            TextField(controller: noteCtrl, maxLength: 20, decoration: InputDecoration(hintText: '顺手给 TA 留句小黑板便签（选填）', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
-            const SizedBox(height: 8),
-            if (foodItems.isEmpty)
-              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('共享背包空了，先去商店买点口粮吧'))
-            else
-              ...foodItems.map((item) {
-                    final iconAsset = AssetManifest.itemIconAsset(item.itemId);
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: AppTheme.linenWall,
-                        child: iconAsset != null
-                            ? Image.asset(
-                                iconAsset,
-                                width: 28,
-                                height: 28,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => const Text('🐟'),
-                              )
-                            : const Text('🐟'),
-                      ),
-                      title: Text('${item.itemName} (库存 ${item.quantity})'),
-                      trailing: FilledButton(
-                        onPressed: () async {
-                          final msg = await ref.read(appControllerProvider.notifier).feedCat(item.itemId, noteCtrl.text);
-                          if (!ctx.mounted || !context.mounted) return;
-                          Navigator.pop(ctx);
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-                        },
-                        child: const Text('投喂'),
-                      ),
-                    );
-                  }),
-          ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('选择共享背包食物投喂', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppTheme.cocoaText)),
+              const SizedBox(height: 12),
+              TextField(controller: noteCtrl, maxLength: 20, decoration: InputDecoration(hintText: '顺手给 TA 留句小黑板便签（选填）', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
+              const SizedBox(height: 8),
+              if (foodItems.isEmpty)
+                const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('共享背包空了，先去商店买点口粮吧'))
+              else
+                ...foodItems.map((item) {
+                      final iconAsset = AssetManifest.itemIconAsset(item.itemId);
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          backgroundColor: AppTheme.linenWall,
+                          child: iconAsset != null
+                              ? Image.asset(
+                                  iconAsset,
+                                  width: 28,
+                                  height: 28,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Text('🐟'),
+                                )
+                              : const Text('🐟'),
+                        ),
+                        title: Text('${item.itemName} (库存 ${item.quantity})'),
+                        trailing: FilledButton(
+                          onPressed: isFeeding
+                              ? null
+                              : () async {
+                                  setSheetState(() => isFeeding = true);
+                                  final msg = await ref.read(appControllerProvider.notifier).feedCat(item.itemId, noteCtrl.text);
+                                  if (!ctx.mounted || !context.mounted) return;
+                                  Navigator.pop(ctx);
+                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                                },
+                          child: Text(isFeeding ? '投喂中' : '投喂'),
+                        ),
+                      );
+                    }),
+            ],
+          ),
         ),
       ),
-    );
+    ).whenComplete(noteCtrl.dispose);
   }
 }
 
