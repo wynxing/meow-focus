@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/widgets.dart';
+// Defer standalone material_ui migration until plugin ecosystem stabilizes.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +13,8 @@ import 'package:meow_focus/core/models/app_models.dart';
 import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
 import 'package:meow_focus/core/storage/session_storage.dart';
+import 'package:meow_focus/features/room/presentation/room_screen.dart';
+import 'package:meow_focus/features/room/presentation/widgets/cat_room_stage.dart';
 import 'package:meow_focus/main.dart';
 
 class _FakeSoundService implements SoundService {
@@ -41,6 +45,29 @@ class _FakeSoundService implements SoundService {
 
   @override
   void dispose() {}
+}
+
+class _UnpairedFakeApiClient extends ApiClient {
+  @override
+  Future<Map<String, dynamic>> fetchMe() async => {
+        'user': {'id': 1, 'nickname': '小橘', 'coins': 50},
+      };
+
+  @override
+  Future<Map<String, dynamic>> fetchDashboard() async {
+    throw DioException(
+      requestOptions: RequestOptions(path: '/couples/dashboard'),
+      response: Response(
+        requestOptions: RequestOptions(path: '/couples/dashboard'),
+        statusCode: 422,
+        data: {'error': 'user has no active couple or cat'},
+      ),
+      type: DioExceptionType.badResponse,
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchShop() async => {'items': [], 'inventory': []};
 }
 
 void main() {
@@ -292,5 +319,189 @@ void main() {
     expect(controller.state.isOnline, isFalse);
     expect(controller.state.serverUrl, 'http://106.53.215.72:8080/api/v1');
     expect(controller.state.self.nickname, '小橘');
+  });
+
+  test('AppController requestUnbind, cancelUnbind, and 422 reset clear ghost cat', () async {
+    var coupleStatus = 'active';
+    final storage = InMemorySessionStorage(
+      const PersistedSession(
+        serverUrl: 'http://106.53.215.72:8080/api/v1',
+        nickname: '小橘',
+        authToken: 'tok_1',
+        userId: 1,
+        isOnline: true,
+        showWelcomeGuide: false,
+      ),
+    );
+    final client = ApiClient();
+    client.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path == '/auth/me') {
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'user': {'id': 1, 'nickname': '小橘', 'coins': 50}},
+            ));
+            return;
+          }
+          if (options.path == '/couples/unbind') {
+            coupleStatus = 'cooling';
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'couple': {'id': 1, 'status': coupleStatus}},
+            ));
+            return;
+          }
+          if (options.path == '/couples/unbind/cancel') {
+            coupleStatus = 'active';
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'couple': {'id': 1, 'status': coupleStatus}},
+            ));
+            return;
+          }
+          if (options.path == '/couples/dashboard') {
+            if (coupleStatus == 'archived') {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  response: Response(
+                    requestOptions: options,
+                    statusCode: 422,
+                    data: {'error': 'user has no active couple or cat'},
+                  ),
+                  type: DioExceptionType.badResponse,
+                ),
+              );
+              return;
+            }
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'couple': {'status': coupleStatus, 'invite_code': 'MEOW01'},
+                'cat': {
+                  'id': 1, 'name': '团子', 'breed': 'orange', 'stage': 1,
+                  'level': 1, 'exp': 0, 'next_level_exp': 30,
+                  'satiety': 80, 'mood': 80, 'visual_status': 'energetic',
+                },
+                'self': {
+                  'user_id': 1, 'nickname': '小橘', 'coins': 50,
+                  'today_focus_minutes': 0, 'today_feed_count': 0, 'is_focusing_now': false,
+                },
+                'recent_feeds': [],
+                'days_together': 1,
+                'total_dual_syncs': 0,
+              },
+            ));
+            return;
+          }
+          if (options.path == '/shop/items') {
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'items': [], 'inventory': []},
+            ));
+            return;
+          }
+          handler.reject(DioException(requestOptions: options, type: DioExceptionType.connectionError));
+        },
+      ),
+    );
+
+    final controller = AppController(apiClient: client, storage: storage);
+    addTearDown(controller.dispose);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(controller.state.isOnline, isTrue);
+    expect(controller.state.unbindCooling, isFalse);
+    expect(controller.state.hasAdoptedCat, isTrue);
+
+    final unbindMsg = await controller.requestUnbind();
+    expect(unbindMsg, contains('冷静期'));
+    expect(controller.state.unbindCooling, isTrue);
+
+    final cancelMsg = await controller.cancelUnbind();
+    expect(cancelMsg, contains('撤销解绑'));
+    expect(controller.state.unbindCooling, isFalse);
+
+    // After archival, 422 resets ghost cat and disables room cat interaction
+    coupleStatus = 'archived';
+    final synced = await controller.syncFromServer();
+    expect(synced, isFalse);
+    expect(controller.state.isPaired, isFalse);
+    expect(controller.state.hasAdoptedCat, isFalse);
+    expect(controller.state.cat.id, 0);
+    expect(controller.state.inventory, isEmpty);
+  });
+
+  testWidgets('RoomScreen hides cat stage and feed button when online user has no cat', (tester) async {
+    final storage = InMemorySessionStorage(
+      const PersistedSession(
+        serverUrl: 'http://106.53.215.72:8080/api/v1',
+        nickname: '小橘',
+        authToken: 'tok_1',
+        userId: 1,
+        isOnline: false,
+        showWelcomeGuide: false,
+      ),
+    );
+    final controller = AppController(
+      apiClient: _UnpairedFakeApiClient(),
+      storage: storage,
+    );
+    await storage.saveConnection(
+      serverUrl: 'http://106.53.215.72:8080/api/v1',
+      nickname: '小橘',
+      authToken: 'tok_1',
+      userId: 1,
+      isOnline: true,
+    );
+    await controller.restoreSession();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          soundServiceProvider.overrideWithValue(_FakeSoundService()),
+          appControllerProvider.overrideWith((_) => controller),
+        ],
+        child: const MaterialApp(home: RoomScreen()),
+      ),
+    );
+    await tester.pump();
+
+    expect(controller.state.isOnline, isTrue);
+    expect(controller.state.hasAdoptedCat, isFalse);
+    expect(find.byType(CatRoomStage), findsNothing);
+    expect(find.text('喂食'), findsNothing);
+    expect(find.text('去领养或配对'), findsOneWidget);
+    expect(find.text('去领养'), findsOneWidget);
+  });
+
+  test('ApiClient maps backend errors to friendly Chinese messages', () {
+    final err = DioException(
+      requestOptions: RequestOptions(path: '/shop/buy'),
+      response: Response(
+        requestOptions: RequestOptions(path: '/shop/buy'),
+        statusCode: 422,
+        data: {'error': 'insufficient coins'},
+      ),
+      type: DioExceptionType.badResponse,
+    );
+    expect(ApiClient.describeError(err), contains('金币不够'));
+
+    final notPaired = DioException(
+      requestOptions: RequestOptions(path: '/couples/dashboard'),
+      response: Response(
+        requestOptions: RequestOptions(path: '/couples/dashboard'),
+        statusCode: 422,
+        data: {'error': 'user has no active couple or cat'},
+      ),
+      type: DioExceptionType.badResponse,
+    );
+    expect(ApiClient.isNotPairedError(notPaired), isTrue);
+    expect(ApiClient.describeError(notPaired), contains('配对'));
   });
 }

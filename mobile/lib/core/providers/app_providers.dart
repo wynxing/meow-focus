@@ -49,6 +49,8 @@ class AppViewState {
   final String? lastRealtimeNotice;
   final bool showWelcomeGuide;
 
+  bool get hasAdoptedCat => !isOnline || isPaired || inviteCode.isNotEmpty;
+
   CatActionState get currentCatAction {
     if (cat.satiety <= 0 || cat.visualStatus == 'hiding_box') {
       return CatActionState.hungryBox;
@@ -136,6 +138,19 @@ class AppController extends StateNotifier<AppViewState> {
       unawaited(restoreSession());
     }
   }
+
+  static const CatState emptyCat = CatState(
+    id: 0,
+    name: '等待领养的小猫',
+    breed: 'orange',
+    stage: 1,
+    level: 1,
+    exp: 0,
+    nextLevelExp: 30,
+    satiety: 0,
+    mood: 0,
+    visualStatus: 'energetic',
+  );
 
   final ApiClient apiClient;
   final SessionStorage storage;
@@ -244,8 +259,12 @@ class AppController extends StateNotifier<AppViewState> {
     state = state.copyWith(
       isOnline: true,
       serverUrl: apiClient.baseUrl,
+      cat: emptyCat,
       self: self,
+      inventory: const [],
+      feedLogs: const [],
       isPaired: false,
+      unbindCooling: false,
       inviteCode: '',
       partner: const PartnerSummary(
         userId: 0,
@@ -310,9 +329,11 @@ class AppController extends StateNotifier<AppViewState> {
       );
       if (_disposed || epoch != _connectionEpoch) return;
 
-      await syncFromServer();
+      final synced = await syncFromServer();
       if (_disposed || epoch != _connectionEpoch) return;
-      _startRealtimeStream();
+      if (synced) {
+        _startRealtimeStream();
+      }
     } catch (_) {
       if (_disposed || epoch != _connectionEpoch) return;
       // Keep saved serverUrl/token on disk so temporary offline launches can reconnect later.
@@ -391,8 +412,68 @@ class AppController extends StateNotifier<AppViewState> {
       final shop = results[1];
       _applyDashboardAndShop(dash, shop);
       return true;
-    } catch (_) {
+    } catch (e) {
+      if (ApiClient.isNotPairedError(e)) {
+        await _resetToUnpairedFromServer();
+      }
       return false;
+    }
+  }
+
+  Future<void> _resetToUnpairedFromServer() async {
+    try {
+      final results = await Future.wait([
+        apiClient.fetchMe(),
+        apiClient.fetchShop(),
+      ]);
+      final userMap = results[0]['user'] as Map<String, dynamic>?;
+      final shop = results[1];
+      final itemsRaw = (shop['items'] as List?) ?? const [];
+      final catalog = itemsRaw
+          .whereType<Map<String, dynamic>>()
+          .map(ShopItem.fromJson)
+          .toList();
+      final nextSelf = userMap != null
+          ? PartnerSummary(
+              userId: (userMap['id'] as num).toInt(),
+              nickname: userMap['nickname'] as String? ?? state.self.nickname,
+              coins: (userMap['coins'] as num?)?.toInt() ?? state.self.coins,
+              todayFocusMinutes:
+                  (userMap['daily_focus_minutes'] as num?)?.toInt() ?? 0,
+              todayFeedCount:
+                  (userMap['daily_feed_count'] as num?)?.toInt() ?? 0,
+              isFocusingNow: false,
+            )
+          : state.self;
+      state = state.copyWith(
+        cat: emptyCat,
+        self: nextSelf,
+        partner: const PartnerSummary(
+          userId: 0,
+          nickname: '等待搭档加入',
+          coins: 0,
+          todayFocusMinutes: 0,
+          todayFeedCount: 0,
+          isFocusingNow: false,
+        ),
+        shopCatalog: catalog.isNotEmpty ? catalog : state.shopCatalog,
+        inventory: const [],
+        feedLogs: const [],
+        inviteCode: '',
+        isPaired: false,
+        unbindCooling: false,
+        clearActiveFocusSession: true,
+      );
+    } catch (_) {
+      state = state.copyWith(
+        cat: emptyCat,
+        inventory: const [],
+        feedLogs: const [],
+        inviteCode: '',
+        isPaired: false,
+        unbindCooling: false,
+        clearActiveFocusSession: true,
+      );
     }
   }
 
@@ -472,6 +553,14 @@ class AppController extends StateNotifier<AppViewState> {
             break;
           case 'partner_focus_finished':
             state = state.copyWith(lastRealtimeNotice: 'TA 刚刚完成了一轮专注');
+            await syncFromServer();
+            break;
+          case 'couple_unbind_updated':
+            state = state.copyWith(lastRealtimeNotice: '解绑冷静期状态已更新');
+            await syncFromServer();
+            break;
+          case 'couple_archived':
+            state = state.copyWith(lastRealtimeNotice: '共同领养已解除，个人数据已保留');
             await syncFromServer();
             break;
         }
@@ -610,10 +699,10 @@ class AppController extends StateNotifier<AppViewState> {
     final updatedInv = [...state.inventory];
     final idx = updatedInv.indexWhere((e) => e.itemId == itemId);
     if (idx >= 0) {
-      if (item.category == 'decor') return '这项小屋装扮已经拥有了';
+      if (item.category == 'decor' || item.category == 'toy') return '这项小屋物品已经拥有了';
       updatedInv[idx] = updatedInv[idx].copyWith(quantity: updatedInv[idx].quantity + 1);
     } else {
-      updatedInv.add(InventoryItem(itemId: item.id, itemName: item.name, category: item.category, quantity: 1, isEquipped: item.category == 'decor', purchasedByName: state.self.nickname));
+      updatedInv.add(InventoryItem(itemId: item.id, itemName: item.name, category: item.category, quantity: 1, isEquipped: item.category == 'decor' || item.category == 'toy', purchasedByName: state.self.nickname));
     }
     state = state.copyWith(self: state.self.copyWith(coins: state.self.coins - item.price), inventory: updatedInv);
     return '已购买 ${item.name}';
@@ -632,7 +721,8 @@ class AppController extends StateNotifier<AppViewState> {
     }
 
     final updatedInv = state.inventory
-        .map((e) => (e.itemId == itemId && e.category == 'decor')
+        .map((e) => (e.itemId == itemId &&
+                (e.category == 'decor' || e.category == 'toy'))
             ? e.copyWith(isEquipped: !e.isEquipped)
             : e)
         .toList();
@@ -739,18 +829,38 @@ class AppController extends StateNotifier<AppViewState> {
     return null;
   }
 
-  Future<String?> requestUnbind() async {
+  Future<String> requestUnbind() async {
     if (state.isOnline) {
       try {
-        await apiClient.requestUnbind();
+        final res = await apiClient.requestUnbind();
+        final cp = res['couple'] as Map<String, dynamic>?;
+        final status = cp?['status'] as String? ?? 'cooling';
         await syncFromServer();
-        return null;
+        if (status == 'archived') {
+          return '已确认解除共同领养，原猫咪已封存入纪念相册';
+        }
+        return '已发起解绑，进入 24 小时冷静期，期间随时可撤销';
       } catch (e) {
         return ApiClient.describeError(e);
       }
     }
-    state = state.copyWith(unbindCooling: !state.unbindCooling);
-    return null;
+    state = state.copyWith(unbindCooling: true);
+    return '已进入 24 小时解绑冷静期（演示模式）';
+  }
+
+  Future<String> cancelUnbind() async {
+    if (state.isOnline) {
+      try {
+        await apiClient.cancelUnbind();
+        await syncFromServer();
+        return '已撤销解绑，继续一起照顾猫猫啦';
+      } catch (e) {
+        await syncFromServer();
+        return ApiClient.describeError(e);
+      }
+    }
+    state = state.copyWith(unbindCooling: false);
+    return '已撤销解绑（演示模式）';
   }
 
   Future<String> nudgePartner() async {
