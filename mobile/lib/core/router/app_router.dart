@@ -1,3 +1,5 @@
+// Defer standalone material_ui migration until plugin ecosystem stabilizes.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
