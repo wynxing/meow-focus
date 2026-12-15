@@ -1,0 +1,153 @@
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Persisted client connection settings and lightweight UI preferences.
+class PersistedSession {
+  const PersistedSession({
+    this.serverUrl,
+    this.nickname,
+    this.authToken,
+    this.userId,
+    this.isOnline = false,
+    this.showWelcomeGuide = true,
+  });
+
+  final String? serverUrl;
+  final String? nickname;
+  final String? authToken;
+  final int? userId;
+  final bool isOnline;
+  final bool showWelcomeGuide;
+}
+
+/// Key-value persistence contract for server URL, login token, and onboarding state.
+abstract class SessionStorage {
+  PersistedSession load();
+
+  Future<void> saveConnection({
+    required String serverUrl,
+    required String nickname,
+    String? authToken,
+    int? userId,
+    required bool isOnline,
+  });
+
+  /// Switches back to demo mode while keeping the last server URL and nickname.
+  Future<void> setOfflineDemo();
+
+  Future<void> setShowWelcomeGuide(bool show);
+}
+
+class InMemorySessionStorage implements SessionStorage {
+  InMemorySessionStorage([PersistedSession initial = const PersistedSession()])
+      : _current = initial;
+
+  PersistedSession _current;
+
+  @override
+  PersistedSession load() => _current;
+
+  @override
+  Future<void> saveConnection({
+    required String serverUrl,
+    required String nickname,
+    String? authToken,
+    int? userId,
+    required bool isOnline,
+  }) async {
+    _current = PersistedSession(
+      serverUrl: serverUrl,
+      nickname: nickname,
+      authToken: authToken,
+      userId: userId,
+      isOnline: isOnline,
+      showWelcomeGuide: _current.showWelcomeGuide,
+    );
+  }
+
+  @override
+  Future<void> setOfflineDemo() async {
+    _current = PersistedSession(
+      serverUrl: _current.serverUrl,
+      nickname: _current.nickname,
+      authToken: null,
+      userId: null,
+      isOnline: false,
+      showWelcomeGuide: _current.showWelcomeGuide,
+    );
+  }
+
+  @override
+  Future<void> setShowWelcomeGuide(bool show) async {
+    _current = PersistedSession(
+      serverUrl: _current.serverUrl,
+      nickname: _current.nickname,
+      authToken: _current.authToken,
+      userId: _current.userId,
+      isOnline: _current.isOnline,
+      showWelcomeGuide: show,
+    );
+  }
+}
+
+class SharedPreferencesSessionStorage implements SessionStorage {
+  SharedPreferencesSessionStorage(this._prefs);
+
+  static const _keyServerUrl = 'meow.server_url';
+  static const _keyNickname = 'meow.nickname';
+  static const _keyAuthToken = 'meow.auth_token';
+  static const _keyUserId = 'meow.user_id';
+  static const _keyIsOnline = 'meow.is_online';
+  static const _keyShowWelcomeGuide = 'meow.show_welcome_guide';
+
+  final SharedPreferences _prefs;
+
+  @override
+  PersistedSession load() {
+    final rawUrl = _prefs.getString(_keyServerUrl)?.trim();
+    final rawNick = _prefs.getString(_keyNickname)?.trim();
+    final rawToken = _prefs.getString(_keyAuthToken)?.trim();
+    return PersistedSession(
+      serverUrl: (rawUrl == null || rawUrl.isEmpty) ? null : rawUrl,
+      nickname: (rawNick == null || rawNick.isEmpty) ? null : rawNick,
+      authToken: (rawToken == null || rawToken.isEmpty) ? null : rawToken,
+      userId: _prefs.getInt(_keyUserId),
+      isOnline: _prefs.getBool(_keyIsOnline) ?? false,
+      showWelcomeGuide: _prefs.getBool(_keyShowWelcomeGuide) ?? true,
+    );
+  }
+
+  @override
+  Future<void> saveConnection({
+    required String serverUrl,
+    required String nickname,
+    String? authToken,
+    int? userId,
+    required bool isOnline,
+  }) async {
+    await _prefs.setString(_keyServerUrl, serverUrl);
+    await _prefs.setString(_keyNickname, nickname);
+    await _prefs.setBool(_keyIsOnline, isOnline);
+    if (authToken != null && authToken.isNotEmpty) {
+      await _prefs.setString(_keyAuthToken, authToken);
+    } else {
+      await _prefs.remove(_keyAuthToken);
+    }
+    if (userId != null) {
+      await _prefs.setInt(_keyUserId, userId);
+    } else {
+      await _prefs.remove(_keyUserId);
+    }
+  }
+
+  @override
+  Future<void> setOfflineDemo() async {
+    await _prefs.setBool(_keyIsOnline, false);
+    await _prefs.remove(_keyAuthToken);
+    await _prefs.remove(_keyUserId);
+  }
+
+  @override
+  Future<void> setShowWelcomeGuide(bool show) async {
+    await _prefs.setBool(_keyShowWelcomeGuide, show);
+  }
+}

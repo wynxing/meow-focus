@@ -1,7 +1,7 @@
 name: meow_focus
 description: 双人共养猫咪 + 番茄钟专注 Flutter 应用（治愈 2.5D 动漫风）
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
@@ -13,6 +13,7 @@ dependencies:
   go_router: ^14.6.2
   dio: ^5.7.0
   audioplayers: ^6.4.0
+  shared_preferences: ^2.3.2
   # 2.5D 骨骼动画渲染（资源到位后启用）
   # rive: ^0.13.17
 

@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:meow_focus/core/assets/asset_manifest.dart';
 import 'package:meow_focus/core/audio/sound_service.dart';
@@ -8,6 +10,7 @@ import 'package:meow_focus/core/config/android_manifest_patcher.dart';
 import 'package:meow_focus/core/models/app_models.dart';
 import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
+import 'package:meow_focus/core/storage/session_storage.dart';
 import 'package:meow_focus/main.dart';
 
 class _FakeSoundService implements SoundService {
@@ -129,5 +132,165 @@ void main() {
     expect(once, contains('android:usesCleartextTraffic="true"'));
     expect(once, contains('android:label="喵时 MeowFocus"'));
     expect(patchAndroidManifestXml(once), equals(once));
+  });
+
+  test('SharedPreferencesSessionStorage persists connection and preserves URL in demo', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final storage = SharedPreferencesSessionStorage(prefs);
+
+    expect(storage.load().isOnline, isFalse);
+    expect(storage.load().serverUrl, isNull);
+    expect(storage.load().showWelcomeGuide, isTrue);
+
+    await storage.saveConnection(
+      serverUrl: 'http://example.com:8080/api/v1',
+      nickname: '小橘',
+      authToken: 'tok_abc',
+      userId: 7,
+      isOnline: true,
+    );
+    await storage.setShowWelcomeGuide(false);
+
+    final reloaded = SharedPreferencesSessionStorage(prefs).load();
+    expect(reloaded.isOnline, isTrue);
+    expect(reloaded.serverUrl, 'http://example.com:8080/api/v1');
+    expect(reloaded.nickname, '小橘');
+    expect(reloaded.authToken, 'tok_abc');
+    expect(reloaded.userId, 7);
+    expect(reloaded.showWelcomeGuide, isFalse);
+
+    await storage.setOfflineDemo();
+    final afterDemo = SharedPreferencesSessionStorage(prefs).load();
+    expect(afterDemo.isOnline, isFalse);
+    expect(afterDemo.authToken, isNull);
+    expect(afterDemo.userId, isNull);
+    expect(afterDemo.serverUrl, 'http://example.com:8080/api/v1');
+    expect(afterDemo.nickname, '小橘');
+  });
+
+  test('AppController restores persisted online session and refreshes expired token', () async {
+    final storage = InMemorySessionStorage(
+      const PersistedSession(
+        serverUrl: 'http://example.com:8080',
+        nickname: '小橘',
+        authToken: 'expired_tok',
+        userId: 3,
+        isOnline: true,
+        showWelcomeGuide: false,
+      ),
+    );
+    final client = ApiClient();
+    client.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path == '/auth/me') {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                response: Response(requestOptions: options, statusCode: 401),
+                type: DioExceptionType.badResponse,
+              ),
+            );
+            return;
+          }
+          if (options.path == '/auth/login') {
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'token': 'fresh_tok',
+                  'user': {
+                    'id': 3,
+                    'nickname': '小橘',
+                    'coins': 88,
+                    'daily_focus_minutes': 25,
+                    'daily_feed_count': 1,
+                  },
+                },
+              ),
+            );
+            return;
+          }
+          if (options.path == '/couples/dashboard') {
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'couple': {'status': 'active', 'invite_code': 'MEOW99'},
+                  'cat': {
+                    'id': 9,
+                    'name': '云朵',
+                    'breed': 'ragdoll',
+                    'stage': 2,
+                    'level': 6,
+                    'exp': 10,
+                    'next_level_exp': 180,
+                    'satiety': 85,
+                    'mood': 92,
+                    'visual_status': 'energetic',
+                  },
+                  'self': {
+                    'user_id': 3,
+                    'nickname': '小橘',
+                    'coins': 88,
+                    'today_focus_minutes': 25,
+                    'today_feed_count': 1,
+                    'is_focusing_now': false,
+                  },
+                  'partner': {
+                    'user_id': 4,
+                    'nickname': '小花',
+                    'coins': 40,
+                    'today_focus_minutes': 50,
+                    'today_feed_count': 2,
+                    'is_focusing_now': false,
+                  },
+                  'recent_feeds': [],
+                  'days_together': 3,
+                  'total_dual_syncs': 2,
+                },
+              ),
+            );
+            return;
+          }
+          if (options.path == '/shop/items') {
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {'items': [], 'inventory': []},
+              ),
+            );
+            return;
+          }
+          handler.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionError,
+            ),
+          );
+        },
+      ),
+    );
+
+    final controller = AppController(apiClient: client, storage: storage);
+    addTearDown(controller.dispose);
+    expect(controller.state.serverUrl, 'http://example.com:8080/api/v1');
+    expect(controller.state.showWelcomeGuide, isFalse);
+
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(controller.state.isOnline, isTrue);
+    expect(controller.state.cat.name, '云朵');
+    expect(controller.state.self.coins, 88);
+    expect(storage.load().authToken, 'fresh_tok');
+
+    controller.disconnectToDemo();
+    expect(controller.state.isOnline, isFalse);
+    expect(controller.state.serverUrl, 'http://example.com:8080/api/v1');
+    expect(controller.state.self.nickname, '小橘');
   });
 }
