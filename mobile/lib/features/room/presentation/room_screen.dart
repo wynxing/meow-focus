@@ -40,12 +40,22 @@ class RoomScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${state.cat.name} · ${state.cat.stageLabel} Lv.${state.cat.level}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.cocoaText)),
+                          Text(
+                            state.hasAdoptedCat
+                                ? '${state.cat.name} · ${state.cat.stageLabel} Lv.${state.cat.level}'
+                                : '尚未领养猫咪 · 先去挑一只吧',
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.cocoaText),
+                          ),
                           Row(
                             children: [
                               if (state.partner.isFocusingNow)
                                 Container(width: 7, height: 7, margin: const EdgeInsets.only(right: 5), decoration: const BoxDecoration(color: AppTheme.sageGreen, shape: BoxShape.circle)),
-                              Text('TA 今日专注 ${state.partner.todayFocusMinutes}m', style: const TextStyle(fontSize: 11, color: AppTheme.warmPencilLine)),
+                              Text(
+                                state.hasAdoptedCat
+                                    ? 'TA 今日专注 ${state.partner.todayFocusMinutes}m'
+                                    : '个人专注金币会一直保留哦',
+                                style: const TextStyle(fontSize: 11, color: AppTheme.warmPencilLine),
+                              ),
                             ],
                           ),
                         ],
@@ -86,7 +96,7 @@ class RoomScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-              if (state.cat.satiety <= 20)
+              if (state.hasAdoptedCat && state.cat.satiety <= 20)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Material(
@@ -149,32 +159,66 @@ class RoomScreen extends ConsumerWidget {
                   ),
                 ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(child: _StatPill(icon: Icons.set_meal_rounded, label: '饱腹度', value: state.cat.satiety, barColor: AppTheme.dustyPeach)),
-                  const SizedBox(width: 12),
-                  Expanded(child: _StatPill(icon: Icons.favorite_rounded, label: '心情', value: state.cat.mood, barColor: AppTheme.honeyGold)),
-                ],
-              ),
-              Expanded(
-                child: Center(
-                  child: CatRoomStage(
-                    cat: state.cat,
-                    actionState: state.currentCatAction,
-                    lightingMode: state.lightingMode,
-                    latestNote: state.latestNote,
-                    showStarryWall: state.isDecorEquipped('decor_starry_wall'),
-                    showSunflowerBed: state.isDecorEquipped('decor_sunflower_bed'),
-                    showFeatherToy: state.isDecorEquipped('toy_feather'),
-                    onTapCat: () async {
-                      final msg = await controller.petCat();
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-                    },
-                    onTapBowl: () => _openFeedSheet(context, ref),
+              if (state.hasAdoptedCat) ...[
+                Row(
+                  children: [
+                    Expanded(child: _StatPill(icon: Icons.set_meal_rounded, label: '饱腹度', value: state.cat.satiety, barColor: AppTheme.dustyPeach)),
+                    const SizedBox(width: 12),
+                    Expanded(child: _StatPill(icon: Icons.favorite_rounded, label: '心情', value: state.cat.mood, barColor: AppTheme.honeyGold)),
+                  ],
+                ),
+                Expanded(
+                  child: Center(
+                    child: CatRoomStage(
+                      cat: state.cat,
+                      actionState: state.currentCatAction,
+                      lightingMode: state.lightingMode,
+                      latestNote: state.latestNote,
+                      showStarryWall: state.isDecorEquipped('decor_starry_wall'),
+                      showSunflowerBed: state.isDecorEquipped('decor_sunflower_bed'),
+                      showFeatherToy: state.isDecorEquipped('toy_feather'),
+                      onTapCat: () async {
+                        final msg = await controller.petCat();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                      },
+                      onTapBowl: () => _openFeedSheet(context, ref),
+                    ),
                   ),
                 ),
-              ),
+              ] else
+                Expanded(
+                  child: Center(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('🏡', style: TextStyle(fontSize: 44)),
+                            const SizedBox(height: 12),
+                            const Text(
+                              '小屋正在等第一位毛茸茸住客',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.cocoaText),
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              '你可以先点下方开始专注攒金币，也可以马上去挑一只猫咪品种并生成配对码邀请另一半。',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 13, color: AppTheme.warmPencilLine),
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              onPressed: () => context.go('/pairing'),
+                              icon: const Icon(Icons.pets_rounded),
+                              label: const Text('去领养或配对'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Row(
                 children: [
                   Expanded(
@@ -190,10 +234,12 @@ class RoomScreen extends ConsumerWidget {
                   Expanded(
                     flex: 2,
                     child: OutlinedButton.icon(
-                      onPressed: () => _openFeedSheet(context, ref),
+                      onPressed: state.hasAdoptedCat
+                          ? () => _openFeedSheet(context, ref)
+                          : () => context.go('/pairing'),
                       style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.9), foregroundColor: AppTheme.cocoaText, side: BorderSide(color: AppTheme.toastedOak.withValues(alpha: 0.5)), padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
-                      icon: const Icon(Icons.rice_bowl_rounded, size: 20),
-                      label: const Text('喂食', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                      icon: Icon(state.hasAdoptedCat ? Icons.rice_bowl_rounded : Icons.link_rounded, size: 20),
+                      label: Text(state.hasAdoptedCat ? '喂食' : '去领养', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                     ),
                   ),
                 ],
