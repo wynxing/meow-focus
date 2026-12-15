@@ -1,25 +1,73 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
+
+class SseEvent {
+  const SseEvent({required this.type, required this.data});
+  final String type;
+  final Map<String, dynamic> data;
+}
 
 class ApiClient {
   ApiClient({String baseUrl = 'http://localhost:8080/api/v1'})
       : dio = Dio(
           BaseOptions(
-            baseUrl: baseUrl,
-            connectTimeout: const Duration(seconds: 3),
-            receiveTimeout: const Duration(seconds: 5),
+            baseUrl: _normalizeBaseUrl(baseUrl),
+            connectTimeout: const Duration(seconds: 4),
+            receiveTimeout: const Duration(seconds: 8),
           ),
         );
 
   final Dio dio;
   int? currentUserId;
 
-  Options _authOptions() => Options(
+  String get baseUrl => dio.options.baseUrl;
+
+  void updateBaseUrl(String baseUrl) {
+    dio.options.baseUrl = _normalizeBaseUrl(baseUrl);
+  }
+
+  static String _normalizeBaseUrl(String raw) {
+    var trimmed = raw.trim();
+    if (trimmed.endsWith('/')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    if (!trimmed.endsWith('/api/v1')) {
+      trimmed = '$trimmed/api/v1';
+    }
+    return trimmed;
+  }
+
+  Options _authOptions({Duration? receiveTimeout}) => Options(
+        receiveTimeout: receiveTimeout,
         headers: currentUserId == null ? null : {'X-User-ID': '$currentUserId'},
       );
 
+  static String describeError(Object error) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      if (data is Map<String, dynamic>) {
+        if (data['message'] is String && (data['message'] as String).isNotEmpty) {
+          return data['message'] as String;
+        }
+        if (data['error'] is String && (data['error'] as String).isNotEmpty) {
+          return data['error'] as String;
+        }
+      }
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.connectionError) {
+        return '无法连接后端服务，请确认地址和网络';
+      }
+      return error.message ?? '请求失败';
+    }
+    return error.toString();
+  }
+
   Future<bool> pingHealth() async {
     try {
-      final res = await dio.get<Map<String, dynamic>>('/../healthz');
+      final root = baseUrl.replaceFirst(RegExp(r'/api/v1$'), '');
+      final res = await dio.get<Map<String, dynamic>>('$root/healthz');
       return res.statusCode == 200;
     } catch (_) {
       return false;
@@ -30,6 +78,14 @@ class ApiClient {
     final res = await dio.post<Map<String, dynamic>>(
       '/auth/login',
       data: {'nickname': nickname},
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchMe() async {
+    final res = await dio.get<Map<String, dynamic>>(
+      '/auth/me',
+      options: _authOptions(),
     );
     return res.data ?? {};
   }
@@ -52,9 +108,26 @@ class ApiClient {
     return res.data ?? {};
   }
 
+  Future<Map<String, dynamic>> requestUnbind({bool immediate = false}) async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/couples/unbind',
+      data: {'immediate': immediate},
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
   Future<Map<String, dynamic>> fetchDashboard() async {
     final res = await dio.get<Map<String, dynamic>>(
       '/couples/dashboard',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchCat() async {
+    final res = await dio.get<Map<String, dynamic>>(
+      '/cat',
       options: _authOptions(),
     );
     return res.data ?? {};
@@ -67,5 +140,136 @@ class ApiClient {
       options: _authOptions(),
     );
     return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> petCat() async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/cat/pet',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> nudgePartner() async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/cat/nudge',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> toggleVacation(bool enable) async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/cat/vacation',
+      data: {'enable': enable},
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> startFocus({
+    required String tag,
+    required String mode,
+    required int targetMinutes,
+  }) async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/focus/start',
+      data: {
+        'tag': tag,
+        'mode': mode,
+        'target_minutes': targetMinutes,
+      },
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> finishFocus(int sessionId) async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/focus/finish',
+      data: {'session_id': sessionId},
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> abortFocus(int sessionId) async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/focus/abort',
+      data: {'session_id': sessionId},
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchShop() async {
+    final res = await dio.get<Map<String, dynamic>>(
+      '/shop/items',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> buyShopItem(String itemId, {int quantity = 1}) async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/shop/buy',
+      data: {'item_id': itemId, 'quantity': quantity},
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> equipDecor(String itemId, bool equipped) async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/shop/decor/equip',
+      data: {'item_id': itemId, 'equipped': equipped},
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Stream<SseEvent> connectRealtimeStream() async* {
+    final res = await dio.get<ResponseBody>(
+      '/realtime/stream',
+      options: Options(
+        responseType: ResponseType.stream,
+        receiveTimeout: Duration.zero,
+        headers: {
+          'Accept': 'text/event-stream',
+          if (currentUserId != null) 'X-User-ID': '$currentUserId',
+        },
+      ),
+    );
+    final body = res.data;
+    if (body == null) return;
+
+    String eventType = 'message';
+    final lines = body.stream
+        .cast<List<int>>()
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+
+    await for (final line in lines) {
+      if (line.isEmpty) {
+        eventType = 'message';
+        continue;
+      }
+      if (line.startsWith('event:')) {
+        eventType = line.substring(6).trim();
+      } else if (line.startsWith('data:')) {
+        final raw = line.substring(5).trim();
+        if (raw.isEmpty) continue;
+        try {
+          final parsed = jsonDecode(raw);
+          final data = parsed is Map<String, dynamic>
+              ? parsed
+              : <String, dynamic>{'payload': parsed};
+          final actualType = (data['type'] as String?) ?? eventType;
+          yield SseEvent(type: actualType, data: data);
+        } catch (_) {
+          // Ignore malformed keepalive or partial SSE payloads
+        }
+      }
+    }
   }
 }
