@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meow_focus/core/assets/asset_manifest.dart';
 import 'package:meow_focus/core/audio/sound_service.dart';
+import 'package:meow_focus/core/config/android_manifest_patcher.dart';
 import 'package:meow_focus/core/models/app_models.dart';
 import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
@@ -112,5 +113,21 @@ void main() {
     timer.abort();
     expect(sound.activeNoise, isNull);
     expect(sound.stopCount, greaterThan(0));
+  });
+
+  test('patchAndroidManifestXml injects INTERNET, cleartext, and label idempotently', () {
+    const raw = '''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:label="meow_focus"
+        android:name="\${applicationName}">
+    </application>
+</manifest>
+''';
+    final once = patchAndroidManifestXml(raw);
+    expect(once, contains('android.permission.INTERNET'));
+    expect(once, contains('android:usesCleartextTraffic="true"'));
+    expect(once, contains('android:label="喵时 MeowFocus"'));
+    expect(patchAndroidManifestXml(once), equals(once));
   });
 }
