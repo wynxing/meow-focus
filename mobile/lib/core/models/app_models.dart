@@ -187,6 +187,16 @@ class InventoryItem {
       purchasedByName: purchasedByName,
     );
   }
+
+  factory InventoryItem.fromJson(Map<String, dynamic> json) {
+    return InventoryItem(
+      itemId: json['item_id'] as String? ?? '',
+      itemName: json['item_name'] as String? ?? '',
+      category: json['category'] as String? ?? 'staple',
+      quantity: (json['quantity'] as num?)?.toInt() ?? 0,
+      isEquipped: json['is_equipped'] as bool? ?? false,
+    );
+  }
 }
 
 class FeedingLogEntry {
@@ -201,4 +211,22 @@ class FeedingLogEntry {
   final String itemName;
   final String note;
   final String timeLabel;
+
+  factory FeedingLogEntry.fromJson(Map<String, dynamic> json) {
+    var timeStr = '';
+    final rawCreated = json['created_at'] as String?;
+    if (rawCreated != null && rawCreated.isNotEmpty) {
+      final parsed = DateTime.tryParse(rawCreated)?.toLocal();
+      if (parsed != null) {
+        timeStr =
+            '${parsed.hour.toString().padLeft(2, '0')}:${parsed.minute.toString().padLeft(2, '0')}';
+      }
+    }
+    return FeedingLogEntry(
+      fedByName: json['fed_by_name'] as String? ?? '搭档',
+      itemName: json['item_name'] as String? ?? '猫粮',
+      note: json['note'] as String? ?? '',
+      timeLabel: timeStr.isEmpty ? '刚刚' : timeStr,
+    );
+  }
 }

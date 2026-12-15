@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../assets/asset_manifest.dart';
 import '../models/app_models.dart';
+import '../network/api_client.dart';
 
 class AppViewState {
   const AppViewState({
@@ -19,6 +20,10 @@ class AppViewState {
     required this.totalDualSyncs,
     this.petCountToday = 0,
     this.unbindCooling = false,
+    this.isOnline = false,
+    this.serverUrl = 'http://localhost:8080/api/v1',
+    this.activeFocusSessionId,
+    this.lastRealtimeNotice,
   });
 
   final CatState cat;
@@ -34,6 +39,10 @@ class AppViewState {
   final int totalDualSyncs;
   final int petCountToday;
   final bool unbindCooling;
+  final bool isOnline;
+  final String serverUrl;
+  final int? activeFocusSessionId;
+  final String? lastRealtimeNotice;
 
   CatActionState get currentCatAction {
     if (cat.satiety <= 0 || cat.visualStatus == 'hiding_box') {
@@ -59,35 +68,58 @@ class AppViewState {
     CatState? cat,
     PartnerSummary? self,
     PartnerSummary? partner,
+    List<ShopItem>? shopCatalog,
     List<InventoryItem>? inventory,
     List<FeedingLogEntry>? feedLogs,
     String? inviteCode,
     bool? isPaired,
     RoomLightingMode? lightingMode,
+    int? daysTogether,
     int? totalDualSyncs,
     int? petCountToday,
     bool? unbindCooling,
+    bool? isOnline,
+    String? serverUrl,
+    int? activeFocusSessionId,
+    bool clearActiveFocusSession = false,
+    String? lastRealtimeNotice,
+    bool clearRealtimeNotice = false,
   }) {
     return AppViewState(
       cat: cat ?? this.cat,
       self: self ?? this.self,
       partner: partner ?? this.partner,
-      shopCatalog: shopCatalog,
+      shopCatalog: shopCatalog ?? this.shopCatalog,
       inventory: inventory ?? this.inventory,
       feedLogs: feedLogs ?? this.feedLogs,
       inviteCode: inviteCode ?? this.inviteCode,
       isPaired: isPaired ?? this.isPaired,
       lightingMode: lightingMode ?? this.lightingMode,
-      daysTogether: daysTogether,
+      daysTogether: daysTogether ?? this.daysTogether,
       totalDualSyncs: totalDualSyncs ?? this.totalDualSyncs,
       petCountToday: petCountToday ?? this.petCountToday,
       unbindCooling: unbindCooling ?? this.unbindCooling,
+      isOnline: isOnline ?? this.isOnline,
+      serverUrl: serverUrl ?? this.serverUrl,
+      activeFocusSessionId: clearActiveFocusSession
+          ? null
+          : (activeFocusSessionId ?? this.activeFocusSessionId),
+      lastRealtimeNotice: clearRealtimeNotice
+          ? null
+          : (lastRealtimeNotice ?? this.lastRealtimeNotice),
     );
   }
 }
 
 class AppController extends StateNotifier<AppViewState> {
-  AppController() : super(_initialDemoState());
+  AppController({ApiClient? apiClient})
+      : apiClient = apiClient ?? ApiClient(),
+        super(_initialDemoState());
+
+  final ApiClient apiClient;
+  StreamSubscription<SseEvent>? _sseSub;
+  Timer? _sseReconnectTimer;
+  bool _disposed = false;
 
   static AppViewState _initialDemoState() {
     const catalog = [
@@ -123,19 +155,232 @@ class AppController extends StateNotifier<AppViewState> {
   }
 
   void toggleLighting() {
-    state = state.copyWith(lightingMode: state.lightingMode == RoomLightingMode.day ? RoomLightingMode.night : RoomLightingMode.day);
+    state = state.copyWith(
+      lightingMode: state.lightingMode == RoomLightingMode.day
+          ? RoomLightingMode.night
+          : RoomLightingMode.day,
+    );
   }
 
-  String petCat() {
+  void clearRealtimeNotice() {
+    state = state.copyWith(clearRealtimeNotice: true);
+  }
+
+  Future<String> connectAndLogin({
+    required String serverUrl,
+    required String nickname,
+  }) async {
+    final trimmedNick = nickname.trim();
+    if (trimmedNick.isEmpty) {
+      return '请输入昵称后再连接';
+    }
+    apiClient.updateBaseUrl(serverUrl);
+    final ok = await apiClient.pingHealth();
+    if (!ok) {
+      return '无法连通后端 ${apiClient.baseUrl}，请检查服务是否启动';
+    }
+
+    try {
+      final res = await apiClient.login(trimmedNick);
+      final userMap = res['user'] as Map<String, dynamic>?;
+      if (userMap == null) {
+        return '登录响应格式异常';
+      }
+      final uid = (userMap['id'] as num).toInt();
+      apiClient.currentUserId = uid;
+
+      final self = PartnerSummary(
+        userId: uid,
+        nickname: userMap['nickname'] as String? ?? trimmedNick,
+        coins: (userMap['coins'] as num?)?.toInt() ?? 0,
+        todayFocusMinutes: (userMap['daily_focus_minutes'] as num?)?.toInt() ?? 0,
+        todayFeedCount: (userMap['daily_feed_count'] as num?)?.toInt() ?? 0,
+        isFocusingNow: false,
+      );
+
+      state = state.copyWith(
+        isOnline: true,
+        serverUrl: apiClient.baseUrl,
+        self: self,
+        isPaired: false,
+        inviteCode: '',
+        partner: const PartnerSummary(
+          userId: 0,
+          nickname: '等待搭档加入',
+          coins: 0,
+          todayFocusMinutes: 0,
+          todayFeedCount: 0,
+          isFocusingNow: false,
+        ),
+        clearActiveFocusSession: true,
+      );
+
+      final synced = await syncFromServer();
+      if (synced) {
+        _startRealtimeStream();
+        return '已连接后端（${self.nickname} #${self.userId}）并同步小屋状态';
+      }
+      return '已连接后端（${self.nickname} #${self.userId}），请领养猫咪或输入配对码';
+    } catch (e) {
+      return ApiClient.describeError(e);
+    }
+  }
+
+  Future<bool> syncFromServer() async {
+    if (!state.isOnline || apiClient.currentUserId == null) return false;
+    try {
+      final results = await Future.wait([
+        apiClient.fetchDashboard(),
+        apiClient.fetchShop(),
+      ]);
+      final dash = results[0];
+      final shop = results[1];
+      _applyDashboardAndShop(dash, shop);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _applyDashboardAndShop(
+    Map<String, dynamic> dash,
+    Map<String, dynamic> shop,
+  ) {
+    final coupleMap = dash['couple'] as Map<String, dynamic>?;
+    final catMap = dash['cat'] as Map<String, dynamic>?;
+    final selfMap = dash['self'] as Map<String, dynamic>?;
+    final partnerMap = dash['partner'] as Map<String, dynamic>?;
+    final recentRaw = (dash['recent_feeds'] as List?) ?? const [];
+    final itemsRaw = (shop['items'] as List?) ?? const [];
+    final invRaw = (shop['inventory'] as List?) ?? const [];
+
+    final catalog = itemsRaw
+        .whereType<Map<String, dynamic>>()
+        .map(ShopItem.fromJson)
+        .toList();
+    final inventory = invRaw
+        .whereType<Map<String, dynamic>>()
+        .map(InventoryItem.fromJson)
+        .toList();
+    final feedLogs = recentRaw
+        .whereType<Map<String, dynamic>>()
+        .map(FeedingLogEntry.fromJson)
+        .toList();
+
+    final coupleStatus = coupleMap?['status'] as String? ?? 'pending';
+    state = state.copyWith(
+      cat: catMap != null ? CatState.fromJson(catMap) : state.cat,
+      self: selfMap != null ? PartnerSummary.fromJson(selfMap) : state.self,
+      partner: partnerMap != null
+          ? PartnerSummary.fromJson(partnerMap)
+          : const PartnerSummary(
+              userId: 0,
+              nickname: '等待搭档加入',
+              coins: 0,
+              todayFocusMinutes: 0,
+              todayFeedCount: 0,
+              isFocusingNow: false,
+            ),
+      shopCatalog: catalog.isNotEmpty ? catalog : state.shopCatalog,
+      inventory: inventory,
+      feedLogs: feedLogs,
+      inviteCode: coupleMap?['invite_code'] as String? ?? state.inviteCode,
+      isPaired: coupleStatus == 'active' || coupleStatus == 'cooling',
+      unbindCooling: coupleStatus == 'cooling',
+      daysTogether: (dash['days_together'] as num?)?.toInt() ?? state.daysTogether,
+      totalDualSyncs: (dash['total_dual_syncs'] as num?)?.toInt() ?? state.totalDualSyncs,
+    );
+  }
+
+  void _startRealtimeStream() {
+    _sseSub?.cancel();
+    _sseReconnectTimer?.cancel();
+    if (_disposed || !state.isOnline || apiClient.currentUserId == null) return;
+
+    _sseSub = apiClient.connectRealtimeStream().listen(
+      (event) async {
+        switch (event.type) {
+          case 'couple_paired':
+            state = state.copyWith(lastRealtimeNotice: '搭档已通过邀请码加入你们的小屋！');
+            await syncFromServer();
+            break;
+          case 'cat_fed':
+            state = state.copyWith(lastRealtimeNotice: '猫猫刚被投喂啦，快看看黑板便签');
+            await syncFromServer();
+            break;
+          case 'cat_nudge':
+            state = state.copyWith(lastRealtimeNotice: 'TA 轻轻戳了戳你，喊你一起专注喂猫');
+            break;
+          case 'partner_focus_started':
+            state = state.copyWith(lastRealtimeNotice: 'TA 正在专注中，现在一起开始可享 1.5 倍金币');
+            await syncFromServer();
+            break;
+          case 'partner_focus_finished':
+            state = state.copyWith(lastRealtimeNotice: 'TA 刚刚完成了一轮专注');
+            await syncFromServer();
+            break;
+        }
+      },
+      onError: (_) => _scheduleSseReconnect(),
+      onDone: _scheduleSseReconnect,
+      cancelOnError: true,
+    );
+  }
+
+  void _scheduleSseReconnect() {
+    if (_disposed || !state.isOnline) return;
+    _sseReconnectTimer?.cancel();
+    _sseReconnectTimer = Timer(const Duration(seconds: 4), _startRealtimeStream);
+  }
+
+  void disconnectToDemo() {
+    _sseSub?.cancel();
+    _sseReconnectTimer?.cancel();
+    apiClient.currentUserId = null;
+    state = _initialDemoState();
+  }
+
+  Future<String> petCat() async {
+    if (state.isOnline) {
+      try {
+        final res = await apiClient.petCat();
+        final catMap = res['cat'] as Map<String, dynamic>?;
+        final moodAdded = (res['mood_added'] as num?)?.toInt() ?? 0;
+        if (catMap != null) {
+          state = state.copyWith(cat: CatState.fromJson(catMap));
+        }
+        return moodAdded > 0
+            ? '摸摸头成功，心情 +$moodAdded'
+            : '今天已经摸过3次啦，猫猫舒服得直呼噜';
+      } catch (e) {
+        return ApiClient.describeError(e);
+      }
+    }
+
     if (state.petCountToday >= 3) {
       return '今天已经摸过3次啦，猫猫舒服得直呼噜';
     }
     final nextMood = (state.cat.mood + 3).clamp(0, 100);
-    state = state.copyWith(cat: state.cat.copyWith(mood: nextMood), petCountToday: state.petCountToday + 1);
+    state = state.copyWith(
+      cat: state.cat.copyWith(mood: nextMood),
+      petCountToday: state.petCountToday + 1,
+    );
     return '摸摸头成功，心情 +3';
   }
 
-  String feedCat(String itemId, String note) {
+  Future<String> feedCat(String itemId, String note) async {
+    if (state.isOnline) {
+      try {
+        final res = await apiClient.feedCat(itemId, note);
+        await syncFromServer();
+        final msg = res['message'] as String? ?? '投喂成功';
+        final exp = (res['actual_exp'] as num?)?.toInt() ?? 0;
+        return exp > 0 ? '$msg！经验 +$exp' : msg;
+      } catch (e) {
+        return ApiClient.describeError(e);
+      }
+    }
+
     if (state.cat.satiety >= 100) {
       return '猫猫已经吃饱啦，食物退回共享背包';
     }
@@ -172,7 +417,21 @@ class AppController extends StateNotifier<AppViewState> {
     return '投喂${shopItem.name}成功！经验 +$expBonus';
   }
 
-  String buyItem(String itemId) {
+  Future<String> buyItem(String itemId) async {
+    if (state.isOnline) {
+      try {
+        await apiClient.buyShopItem(itemId);
+        await syncFromServer();
+        final item = state.shopCatalog.firstWhere(
+          (e) => e.id == itemId,
+          orElse: () => ShopItem(id: itemId, category: 'staple', name: itemId, description: '', price: 0, satietyDelta: 0, expDelta: 0, moodDelta: 0),
+        );
+        return '已购买 ${item.name}';
+      } catch (e) {
+        return ApiClient.describeError(e);
+      }
+    }
+
     final item = state.shopCatalog.firstWhere((e) => e.id == itemId);
     if (state.self.coins < item.price) {
       return '金币不够，先专注一个番茄钟赚点吧';
@@ -189,12 +448,96 @@ class AppController extends StateNotifier<AppViewState> {
     return '已购买 ${item.name}';
   }
 
-  void toggleEquipDecor(String itemId) {
-    final updatedInv = state.inventory.map((e) => (e.itemId == itemId && e.category == 'decor') ? e.copyWith(isEquipped: !e.isEquipped) : e).toList();
+  Future<String?> toggleEquipDecor(String itemId) async {
+    if (state.isOnline) {
+      try {
+        final nextEquipped = !state.isDecorEquipped(itemId);
+        await apiClient.equipDecor(itemId, nextEquipped);
+        await syncFromServer();
+        return null;
+      } catch (e) {
+        return ApiClient.describeError(e);
+      }
+    }
+
+    final updatedInv = state.inventory
+        .map((e) => (e.itemId == itemId && e.category == 'decor')
+            ? e.copyWith(isEquipped: !e.isEquipped)
+            : e)
+        .toList();
     state = state.copyWith(inventory: updatedInv);
+    return null;
   }
 
-  String completeFocusSession({required int minutes, required bool dualSync}) {
+  Future<String?> startFocusOnServer({
+    required String tag,
+    required int targetMinutes,
+  }) async {
+    if (!state.isOnline) return null;
+    try {
+      final res = await apiClient.startFocus(
+        tag: tag,
+        mode: 'countdown',
+        targetMinutes: targetMinutes,
+      );
+      final sess = res['session'] as Map<String, dynamic>?;
+      final sid = (sess?['id'] as num?)?.toInt();
+      if (sid != null) {
+        state = state.copyWith(activeFocusSessionId: sid);
+      }
+      return null;
+    } catch (e) {
+      return ApiClient.describeError(e);
+    }
+  }
+
+  Future<void> abortFocusOnServer() async {
+    final sid = state.activeFocusSessionId;
+    if (!state.isOnline || sid == null) return;
+    try {
+      await apiClient.abortFocus(sid);
+    } catch (_) {
+      // Ignore abort network error on client teardown
+    } finally {
+      state = state.copyWith(clearActiveFocusSession: true);
+    }
+  }
+
+  Future<String> completeFocusSession({
+    required int minutes,
+    required bool dualSync,
+  }) async {
+    if (state.isOnline) {
+      try {
+        var sid = state.activeFocusSessionId;
+        if (sid == null) {
+          final started = await apiClient.startFocus(
+            tag: '学习',
+            mode: 'countdown',
+            targetMinutes: minutes,
+          );
+          sid = (started['session']?['id'] as num?)?.toInt();
+        }
+        if (sid == null) {
+          return '未能创建专注记录';
+        }
+        final res = await apiClient.finishFocus(sid);
+        state = state.copyWith(clearActiveFocusSession: true);
+        await syncFromServer();
+
+        final sess = res['session'] as Map<String, dynamic>?;
+        final earned = (sess?['coins_earned'] as num?)?.toInt() ?? minutes;
+        final drain = (sess?['satiety_drain'] as num?)?.toInt() ?? 0;
+        final isDual = sess?['is_dual_sync'] as bool? ?? false;
+        return isDual
+            ? '双人同频完成！获得 $earned 金币（1.5倍），猫咪饱腹 -$drain'
+            : '专注完成！获得 $earned 金币，猫咪饱腹 -$drain';
+      } catch (e) {
+        state = state.copyWith(clearActiveFocusSession: true);
+        return ApiClient.describeError(e);
+      }
+    }
+
     final earned = dualSync ? (minutes * 3) ~/ 2 : minutes;
     final drain = (minutes * 12) ~/ 25;
     final nextSatiety = (state.cat.satiety - drain).clamp(0, 100);
@@ -204,15 +547,105 @@ class AppController extends StateNotifier<AppViewState> {
       cat: state.cat.copyWith(satiety: nextSatiety, visualStatus: visualStatus),
       totalDualSyncs: dualSync ? state.totalDualSyncs + 1 : state.totalDualSyncs,
     );
-    return dualSync ? '双人同频完成！获得 $earned 金币（1.5倍），猫咪饱腹 -$drain' : '专注完成！获得 $earned 金币，猫咪饱腹 -$drain';
+    return dualSync
+        ? '双人同频完成！获得 $earned 金币（1.5倍），猫咪饱腹 -$drain'
+        : '专注完成！获得 $earned 金币，猫咪饱腹 -$drain';
   }
 
-  void toggleVacationMode() => state = state.copyWith(cat: state.cat.copyWith(vacationActive: !state.cat.vacationActive));
-  void requestUnbind() => state = state.copyWith(unbindCooling: !state.unbindCooling);
-  void adoptCat(String catName, String breed) => state = state.copyWith(cat: CatState(id: state.cat.id, name: catName, breed: breed, stage: 1, level: 1, exp: 0, nextLevelExp: 30, satiety: 80, mood: 80, visualStatus: 'energetic'), isPaired: false);
-  void completePairing(String code) {
-    if (code.trim().isEmpty) return;
-    state = state.copyWith(inviteCode: code.trim().toUpperCase(), isPaired: true);
+  Future<String?> toggleVacationMode() async {
+    if (state.isOnline) {
+      try {
+        await apiClient.toggleVacation(!state.cat.vacationActive);
+        await syncFromServer();
+        return null;
+      } catch (e) {
+        return ApiClient.describeError(e);
+      }
+    }
+    state = state.copyWith(
+      cat: state.cat.copyWith(vacationActive: !state.cat.vacationActive),
+    );
+    return null;
+  }
+
+  Future<String?> requestUnbind() async {
+    if (state.isOnline) {
+      try {
+        await apiClient.requestUnbind();
+        await syncFromServer();
+        return null;
+      } catch (e) {
+        return ApiClient.describeError(e);
+      }
+    }
+    state = state.copyWith(unbindCooling: !state.unbindCooling);
+    return null;
+  }
+
+  Future<String> nudgePartner() async {
+    if (!state.isOnline) {
+      return '本地演示模式下暂不支持发送远程提醒';
+    }
+    try {
+      await apiClient.nudgePartner();
+      return '已轻戳提醒 TA 来陪猫猫啦';
+    } catch (e) {
+      return ApiClient.describeError(e);
+    }
+  }
+
+  Future<String> adoptCat(String catName, String breed) async {
+    if (state.isOnline) {
+      try {
+        final res = await apiClient.adopt(catName, breed);
+        final cp = res['couple'] as Map<String, dynamic>?;
+        final catMap = res['cat'] as Map<String, dynamic>?;
+        final code = cp?['invite_code'] as String? ?? '';
+        state = state.copyWith(
+          cat: catMap != null ? CatState.fromJson(catMap) : state.cat,
+          inviteCode: code,
+          isPaired: false,
+        );
+        await syncFromServer();
+        _startRealtimeStream();
+        return '已发起领养，分享配对码 $code 给另一半吧';
+      } catch (e) {
+        return ApiClient.describeError(e);
+      }
+    }
+
+    state = state.copyWith(
+      cat: CatState(id: state.cat.id, name: catName, breed: breed, stage: 1, level: 1, exp: 0, nextLevelExp: 30, satiety: 80, mood: 80, visualStatus: 'energetic'),
+      isPaired: false,
+    );
+    return '已发起领养，分享配对码 ${state.inviteCode} 给另一半吧';
+  }
+
+  Future<String?> completePairing(String code) async {
+    final trimmed = code.trim().toUpperCase();
+    if (trimmed.isEmpty) return '请输入配对码';
+
+    if (state.isOnline) {
+      try {
+        await apiClient.pair(trimmed);
+        await syncFromServer();
+        _startRealtimeStream();
+        return null;
+      } catch (e) {
+        return ApiClient.describeError(e);
+      }
+    }
+
+    state = state.copyWith(inviteCode: trimmed, isPaired: true);
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _sseSub?.cancel();
+    _sseReconnectTimer?.cancel();
+    super.dispose();
   }
 }
 
