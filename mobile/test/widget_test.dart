@@ -418,7 +418,7 @@ void main() {
         nickname: '小橘',
         authToken: 'tok_1',
         userId: 1,
-        isOnline: true,
+        isOnline: false,
         showWelcomeGuide: false,
       ),
     );
@@ -462,6 +462,14 @@ void main() {
     );
     final controller = AppController(apiClient: client, storage: storage);
     addTearDown(controller.dispose);
+    await storage.saveConnection(
+      serverUrl: 'http://106.53.215.72:8080/api/v1',
+      nickname: '小橘',
+      authToken: 'tok_1',
+      userId: 1,
+      isOnline: true,
+    );
+    await controller.restoreSession();
 
     await tester.pumpWidget(
       ProviderScope(
@@ -472,9 +480,9 @@ void main() {
         child: const MeowFocusApp(),
       ),
     );
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
+    expect(controller.state.isOnline, isTrue);
     expect(controller.state.hasAdoptedCat, isFalse);
     expect(find.byType(CatRoomStage), findsNothing);
     expect(find.text('喂食'), findsNothing);
