@@ -287,7 +287,8 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 		if err != nil {
 			return err
 		}
-		if immediate || (cp.Status == "cooling" && cp.UnbindRequestedBy != nil && *cp.UnbindRequestedBy != userID) {
+		expired := cp.Status == "cooling" && cp.UnbindEffectiveAt != nil && !now.Before(*cp.UnbindEffectiveAt)
+		if immediate || expired || (cp.Status == "cooling" && cp.UnbindRequestedBy != nil && *cp.UnbindRequestedBy != userID) {
 			row := tx.QueryRowContext(ctx, `
 				UPDATE couples SET status = 'archived'
 				WHERE id = $1
@@ -297,6 +298,9 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 			cp, err = scanCouple(row)
 			return err
 		}
+		if cp.Status == "cooling" {
+			return nil
+		}
 		effectiveAt := now.Add(domain.UnbindCooldown)
 		row := tx.QueryRowContext(ctx, `
 			UPDATE couples
@@ -304,6 +308,35 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 			WHERE id = $3
 			RETURNING id, user_a_id, user_b_id, invite_code, status, unbind_requested_by, unbind_effective_at, created_at`,
 			userID, effectiveAt, cp.ID,
+		)
+		cp, err = scanCouple(row)
+		return err
+	})
+	return cp, err
+}
+
+func (p *PostgresStore) CancelUnbind(userID int64) (domain.Couple, error) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	var cp domain.Couple
+	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		cp, _, err = p.activeCoupleAndCatTx(ctx, tx, userID, false)
+		if err != nil {
+			return err
+		}
+		if cp.Status != "cooling" {
+			return ErrNotCooling
+		}
+		if cp.UnbindEffectiveAt != nil && !now.Before(*cp.UnbindEffectiveAt) {
+			return ErrNotCooling
+		}
+		row := tx.QueryRowContext(ctx, `
+			UPDATE couples
+			SET status = 'active', unbind_requested_by = NULL, unbind_effective_at = NULL
+			WHERE id = $1
+			RETURNING id, user_a_id, user_b_id, invite_code, status, unbind_requested_by, unbind_effective_at, created_at`,
+			cp.ID,
 		)
 		cp, err = scanCouple(row)
 		return err
@@ -935,10 +968,28 @@ func (p *PostgresStore) BuyShopItem(userID int64, itemID string, quantity int) (
 			return err
 		}
 
+		isUnique := item.Category == "decor" || item.Category == "toy"
+		if isUnique {
+			quantity = 1
+		}
+
 		u, err = p.getUserForUpdateTx(ctx, tx, userID)
 		if err != nil {
 			return err
 		}
+		if isUnique {
+			var existingQty int
+			qErr := tx.QueryRowContext(ctx, `
+				SELECT quantity FROM couple_inventory
+				WHERE couple_id = $1 AND item_id = $2 FOR UPDATE`, cp.ID, item.ID).Scan(&existingQty)
+			if qErr != nil && !errors.Is(qErr, sql.ErrNoRows) {
+				return qErr
+			}
+			if qErr == nil && existingQty > 0 {
+				return ErrAlreadyOwned
+			}
+		}
+
 		totalCost := item.Price * quantity
 		if u.Coins < totalCost {
 			return ErrInsufficientCoins
@@ -948,7 +999,6 @@ func (p *PostgresStore) BuyShopItem(userID int64, itemID string, quantity int) (
 			return err
 		}
 
-		isDecor := item.Category == "decor"
 		var pBy sql.NullInt64
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO couple_inventory (couple_id, item_id, quantity, purchased_by, is_equipped, updated_at)
@@ -958,7 +1008,7 @@ func (p *PostgresStore) BuyShopItem(userID int64, itemID string, quantity int) (
 			    purchased_by = EXCLUDED.purchased_by,
 			    updated_at = EXCLUDED.updated_at
 			RETURNING couple_id, item_id, quantity, purchased_by, is_equipped, updated_at`,
-			cp.ID, item.ID, quantity, userID, isDecor, now,
+			cp.ID, item.ID, quantity, userID, isUnique, now,
 		).Scan(&inv.CoupleID, &inv.ItemID, &inv.Quantity, &pBy, &inv.IsEquipped, &inv.UpdatedAt); err != nil {
 			return err
 		}
@@ -989,7 +1039,7 @@ func (p *PostgresStore) EquipDecor(userID int64, itemID string, equipped bool) (
 			SET is_equipped = $1, updated_at = $2
 			FROM shop_items si
 			WHERE ci.couple_id = $3 AND ci.item_id = $4
-			  AND ci.quantity > 0 AND si.id = ci.item_id AND si.category = 'decor'
+			  AND ci.quantity > 0 AND si.id = ci.item_id AND si.category IN ('decor', 'toy')
 			RETURNING ci.couple_id, ci.item_id, si.name, si.category, ci.quantity, ci.purchased_by, ci.is_equipped, ci.updated_at`,
 			equipped, now, cp.ID, itemID,
 		).Scan(&inv.CoupleID, &inv.ItemID, &inv.ItemName, &inv.Category, &inv.Quantity, &pBy, &inv.IsEquipped, &inv.UpdatedAt)
