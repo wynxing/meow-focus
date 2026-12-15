@@ -159,11 +159,12 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                         onPressed: _actionBusy
                             ? null
                             : () async {
+                                final messenger = ScaffoldMessenger.of(context);
                                 setState(() => _actionBusy = true);
                                 final msg = await controller.nudgePartner();
                                 if (!mounted) return;
                                 setState(() => _actionBusy = false);
-                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                                messenger.showSnackBar(SnackBar(content: Text(msg)));
                               },
                         child: const Text('戳一戳'),
                       ),
@@ -176,12 +177,13 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                       onChanged: _actionBusy
                           ? null
                           : (_) async {
+                              final messenger = ScaffoldMessenger.of(context);
                               setState(() => _actionBusy = true);
                               final err = await controller.toggleVacationMode();
                               if (!mounted) return;
                               setState(() => _actionBusy = false);
                               if (err != null) {
-                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                                messenger.showSnackBar(SnackBar(content: Text(err)));
                               }
                             },
                     ),
@@ -200,12 +202,13 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                         onPressed: _actionBusy
                             ? null
                             : () async {
+                                final messenger = ScaffoldMessenger.of(context);
                                 if (state.unbindCooling) {
                                   setState(() => _actionBusy = true);
                                   final msg = await controller.cancelUnbind();
                                   if (!mounted) return;
                                   setState(() => _actionBusy = false);
-                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                                  messenger.showSnackBar(SnackBar(content: Text(msg)));
                                 } else {
                                   final ok = await _confirmUnbind(context);
                                   if (!ok || !mounted) return;
@@ -213,7 +216,7 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                                   final msg = await controller.requestUnbind();
                                   if (!mounted) return;
                                   setState(() => _actionBusy = false);
-                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                                  messenger.showSnackBar(SnackBar(content: Text(msg)));
                                 }
                               },
                         child: Text(state.unbindCooling ? '撤销解绑' : '发起解绑'),
