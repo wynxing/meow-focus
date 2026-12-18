@@ -106,10 +106,16 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                                 children: [
                                   Row(
                                     children: [
-                                      Text(item.name,
+                                      Flexible(
+                                        child: Text(
+                                          item.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                               fontWeight: FontWeight.w700,
-                                              fontSize: 15)),
+                                              fontSize: 15),
+                                        ),
+                                      ),
                                       if (inv != null && inv.quantity > 0) ...[
                                         const SizedBox(width: 8),
                                         Text(
