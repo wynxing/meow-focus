@@ -57,6 +57,32 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
     );
   }
 
+  Future<void> _showRulesDialog(BuildContext context) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('专注规则'),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('完成专注按分钟数获得金币'),
+            SizedBox(height: 6),
+            Text('双人同时专注，金币 1.5 倍'),
+            SizedBox(height: 6),
+            Text('每 25 分钟消耗猫猫 12 饱腹度'),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = ref.watch(appControllerProvider);
@@ -104,9 +130,19 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
                     Expanded(
                       child: Text(
                         appState.partner.isFocusingNow
-                            ? '${appState.partner.nickname} 正在专注中，现在一起学可享 1.5 倍金币'
-                            : '猫猫正在陪你准备专注（每25分钟消耗12饱腹度）',
+                            ? '${appState.partner.nickname} 正在专注 · 一起学 1.5 倍金币'
+                            : '猫猫在等你开始专注',
                         style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '专注规则',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _showRulesDialog(context),
+                      icon: const Icon(
+                        Icons.info_outline_rounded,
+                        size: 18,
+                        color: AppTheme.warmPencilLine,
                       ),
                     ),
                   ],

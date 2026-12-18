@@ -53,8 +53,11 @@ flutter test --update-goldens   # 改版后重新生成基准图
 
 CI 版基准图的文字是色块（alchemist 为保证跨平台一致）；本地不带 `CI` 环境变量运行时，会在 `mobile/test/goldens/<platform>/` 另生成带真实中文的可读版供肉眼检查，该目录不入库。仓库内置 Noto Sans SC 子集字体（`mobile/assets/fonts/`，SIL OFL 协议）统一真机与测试环境的中文显示。
 
+界面文案遵循「低文字密度 + 渐进式披露」：主屏只留影响当下决策的信息，规则与后果收进信息弹窗、确认框或占位符。完整规则与逐页约定见 [界面文案与渐进式披露规范](docs/UI_GUIDELINES.md)，其中单条中文文案不超过 24 字由 `mobile/test/copy_guard_test.dart` 在 CI 中守卫。
+
 ## 相关文档
 
 - [产品需求文档 PRD v1.1](docs/PRD.md)
 - [技术架构与目录约定](docs/ARCHITECTURE.md)
 - [美术风格与生产规范指南（暂定稿 v0.1）](docs/ART_STYLE_GUIDE.md)
+- [界面文案与渐进式披露规范](docs/UI_GUIDELINES.md)

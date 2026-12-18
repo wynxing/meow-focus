@@ -43,27 +43,26 @@ class RoomScreen extends ConsumerWidget {
                           Text(
                             state.hasAdoptedCat
                                 ? '${state.cat.name} · ${state.cat.stageLabel} Lv.${state.cat.level}'
-                                : '尚未领养猫咪 · 先去挑一只吧',
+                                : '还没有领养猫咪',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.cocoaText),
                           ),
-                          Row(
-                            children: [
-                              if (state.partner.isFocusingNow)
-                                Container(width: 7, height: 7, margin: const EdgeInsets.only(right: 5), decoration: const BoxDecoration(color: AppTheme.sageGreen, shape: BoxShape.circle)),
-                              Flexible(
-                                child: Text(
-                                  state.hasAdoptedCat
-                                      ? 'TA 今日专注 ${state.partner.todayFocusMinutes}m'
-                                      : '个人专注金币会一直保留哦',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11, color: AppTheme.warmPencilLine),
+                          if (state.hasAdoptedCat)
+                            Row(
+                              children: [
+                                if (state.partner.isFocusingNow)
+                                  Container(width: 7, height: 7, margin: const EdgeInsets.only(right: 5), decoration: const BoxDecoration(color: AppTheme.sageGreen, shape: BoxShape.circle)),
+                                Flexible(
+                                  child: Text(
+                                    'TA 今日专注 ${state.partner.todayFocusMinutes}m',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11, color: AppTheme.warmPencilLine),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -91,8 +90,8 @@ class RoomScreen extends ConsumerWidget {
                       leading: const Icon(Icons.link_rounded, size: 18, color: AppTheme.cocoaText),
                       title: Text(
                         state.inviteCode.isEmpty
-                            ? '尚未领养猫咪，先去挑选品种生成邀请码'
-                            : '单人过渡中 · 邀请码：${state.inviteCode}',
+                            ? '还没领养猫咪'
+                            : '邀请码 ${state.inviteCode}',
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                       ),
                       trailing: TextButton(
@@ -113,8 +112,8 @@ class RoomScreen extends ConsumerWidget {
                       leading: const Text('🐟', style: TextStyle(fontSize: 18)),
                       title: Text(
                         state.cat.satiety <= 0
-                            ? '${state.cat.name} 饿到躲进纸箱啦，喂一口小鱼干哄好它'
-                            : '${state.cat.name} 肚子咕噜叫了（饱腹 ${state.cat.satiety}%）',
+                            ? '${state.cat.name} 饿得躲进纸箱了'
+                            : '${state.cat.name} 肚子咕噜叫了',
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                       ),
                       trailing: TextButton(
@@ -137,7 +136,7 @@ class RoomScreen extends ConsumerWidget {
                       dense: true,
                       leading: const Icon(Icons.tips_and_updates_rounded, size: 18, color: AppTheme.honeyGold),
                       title: const Text(
-                        '小提示：专注赚金币买粮，点小猫摸头加心情，点右下角便签可投喂留言',
+                        '小提示：专注赚金币买粮，摸摸猫加心情，点食碗投喂',
                         style: TextStyle(fontSize: 11, color: AppTheme.cocoaText),
                       ),
                       trailing: IconButton(
@@ -210,7 +209,7 @@ class RoomScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 8),
                             const Text(
-                              '你可以先点下方开始专注攒金币，也可以马上去挑一只猫咪品种并生成配对码邀请另一半。',
+                              '先挑一只小猫，或者开始专注攒金币',
                               textAlign: TextAlign.center,
                               style: TextStyle(fontSize: 13, color: AppTheme.warmPencilLine),
                             ),
@@ -277,12 +276,12 @@ class RoomScreen extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('选择共享背包食物投喂', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppTheme.cocoaText)),
+              const Text('喂食', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppTheme.cocoaText)),
               const SizedBox(height: 12),
-              TextField(controller: noteCtrl, maxLength: 20, decoration: InputDecoration(hintText: '顺手给 TA 留句小黑板便签（选填）', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
+              TextField(controller: noteCtrl, maxLength: 20, decoration: InputDecoration(hintText: '给 TA 留句话（选填）', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
               const SizedBox(height: 8),
               if (foodItems.isEmpty)
-                const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('共享背包空了，先去商店买点口粮吧'))
+                const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('背包空了，去商店买点口粮'))
               else
                 ...foodItems.map((item) {
                       final iconAsset = AssetManifest.itemIconAsset(item.itemId);
@@ -300,7 +299,7 @@ class RoomScreen extends ConsumerWidget {
                                 )
                               : const Text('🐟'),
                         ),
-                        title: Text('${item.itemName} (库存 ${item.quantity})'),
+                        title: Text('${item.itemName} ×${item.quantity}'),
                         trailing: FilledButton(
                           onPressed: isFeeding
                               ? null
