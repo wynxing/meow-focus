@@ -29,6 +29,7 @@ flutter:
     - assets/animations/
     - assets/images/room/
     - assets/audio/
+    - assets/fonts/OFL.txt
   fonts:
     - family: MeowSans
       fonts:

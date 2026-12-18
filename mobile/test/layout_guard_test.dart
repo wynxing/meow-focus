@@ -44,6 +44,29 @@ void expectTappableInside(WidgetTester tester, Finder finder, Rect viewport, Str
 void main() {
   setUpAll(loadMeowFonts);
 
+  group('no overflow at 1.3x system text scale', () {
+    for (final screen in _screens) {
+      for (final size in <Size>[smallViewport.value, standardViewport.value]) {
+        final width = size.width.toInt();
+        final height = size.height.toInt();
+        testWidgets('${screen.label} @ ${width}x$height textScale 1.3', (tester) async {
+          await pumpMeowRoute(
+            tester,
+            seeded: screen.buildState(),
+            path: screen.path,
+            size: size,
+            textScale: 1.3,
+          );
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: '${screen.label} should render without overflow at 1.3x text on $size',
+          );
+        });
+      }
+    }
+  });
+
   group('no overflow on every key screen', () {
     for (final screen in _screens) {
       for (final size in <Size>[smallViewport.value, standardViewport.value, tinyPhone]) {
