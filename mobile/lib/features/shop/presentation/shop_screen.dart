@@ -116,12 +116,13 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                                               fontSize: 15),
                                         ),
                                       ),
-                                      if (inv != null && inv.quantity > 0) ...[
+                                      if (inv != null &&
+                                          inv.quantity > 0 &&
+                                          item.category != 'decor' &&
+                                          item.category != 'toy') ...[
                                         const SizedBox(width: 8),
                                         Text(
-                                          (item.category == 'decor' || item.category == 'toy')
-                                              ? (inv.isEquipped ? '已摆放' : '已拥有')
-                                              : '背包 x${inv.quantity}',
+                                          '背包 x${inv.quantity}',
                                           style: const TextStyle(
                                               fontSize: 11,
                                               color: AppTheme.sageGreen,

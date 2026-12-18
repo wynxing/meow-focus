@@ -41,6 +41,27 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
     return confirmed ?? false;
   }
 
+  Future<bool> _confirmVacation(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('开启假期小窝？'),
+        content: const Text('48 小时内猫猫不会掉饱腹度，可以安心出差或闭关。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('开启'),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appControllerProvider);
@@ -150,7 +171,7 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                 child: ListTile(
                   leading: const Icon(Icons.pets_rounded, color: AppTheme.dustyPeach),
                   title: const Text('当前还没有共养猫咪'),
-                  subtitle: const Text('去配对设置领养一只小猫，或输入另一半的配对码加入小屋'),
+                  subtitle: const Text('领养一只小猫，或输入对方的配对码'),
                   trailing: FilledButton(
                     onPressed: () => context.go('/pairing'),
                     child: const Text('去配对'),
@@ -163,7 +184,6 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                   children: [
                     ListTile(
                       title: const Text('轻轻戳一戳 TA'),
-                      subtitle: const Text('发送实时提醒，喊对方一起专注或喂猫'),
                       trailing: FilledButton.tonal(
                         onPressed: _actionBusy
                             ? null
@@ -180,13 +200,16 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                     ),
                     const Divider(height: 1),
                     SwitchListTile(
-                      title: const Text('假期小窝模式（48小时暂停掉饱腹）'),
-                      subtitle: const Text('出差或闭关备考时开启，防止猫猫饿哭'),
+                      title: const Text('假期小窝'),
                       value: state.cat.vacationActive,
                       onChanged: _actionBusy
                           ? null
                           : (_) async {
                               final messenger = ScaffoldMessenger.of(context);
+                              if (!state.cat.vacationActive) {
+                                final ok = await _confirmVacation(context);
+                                if (!ok || !mounted) return;
+                              }
                               setState(() => _actionBusy = true);
                               final err = await controller.toggleVacationMode();
                               if (!mounted) return;
@@ -199,14 +222,10 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                     const Divider(height: 1),
                     ListTile(
                       title: Text(
-                        state.unbindCooling ? '解绑冷静期中（24小时后生效）' : '解除共同领养',
+                        state.unbindCooling ? '解绑冷静期中' : '解除共同领养',
                         style: const TextStyle(color: AppTheme.cocoaText),
                       ),
-                      subtitle: Text(
-                        state.unbindCooling
-                            ? '冷静期内双方均可点右侧撤销解绑，恢复共同领养'
-                            : '保留个人专注记录与金币，原猫咪封存入纪念相册',
-                      ),
+                      subtitle: state.unbindCooling ? const Text('24 小时后生效') : null,
                       trailing: TextButton(
                         onPressed: _actionBusy
                             ? null
