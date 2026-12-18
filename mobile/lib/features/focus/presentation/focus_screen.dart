@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -67,9 +68,19 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
 
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Dial shrinks on short screens; the column can scroll when the
+            // system font size is enlarged (otherwise it overflows).
+            final dialSize = math.min(240.0, math.max(160.0, constraints.maxHeight * 0.40));
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: math.max(0.0, constraints.maxHeight - 40),
+                ),
+                child: IntrinsicHeight(
+                  child: Column(
             children: [
               Container(
                 width: double.infinity,
@@ -103,8 +114,8 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
               ),
               const Spacer(),
               Container(
-                width: 240,
-                height: 240,
+                width: dialSize,
+                height: dialSize,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: Colors.white.withValues(alpha: 0.92),
@@ -271,7 +282,11 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
                 ],
               ),
             ],
-          ),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

@@ -55,24 +55,33 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Text('我们的小屋记录', style: Theme.of(context).textTheme.headlineSmall),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: state.isOnline
-                            ? AppTheme.sageGreen.withValues(alpha: 0.28)
-                            : AppTheme.linenWall,
-                        borderRadius: BorderRadius.circular(10),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '我们的小屋记录',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
                       ),
-                      child: Text(
-                        state.isOnline ? '在线同步' : '本地演示',
-                        style: const TextStyle(fontSize: 11),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: state.isOnline
+                              ? AppTheme.sageGreen.withValues(alpha: 0.28)
+                              : AppTheme.linenWall,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          state.isOnline ? '在线同步' : '本地演示',
+                          style: const TextStyle(fontSize: 11),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 Row(
                   children: [
