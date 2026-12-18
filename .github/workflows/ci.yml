@@ -70,5 +70,16 @@ jobs:
       - name: Analyze Flutter code
         run: flutter analyze
 
-      - name: Run Flutter widget tests
+      - name: Run Flutter widget, layout guard and golden tests
         run: flutter test
+
+      - name: Upload golden failure images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: |
+            mobile/test/failures/**
+            mobile/test/goldens/**
+          if-no-files-found: ignore
+          retention-days: 7

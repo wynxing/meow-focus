@@ -38,6 +38,21 @@ flutter pub get
 flutter run
 ```
 
+## UI 回归测试（Golden 与布局守卫）
+
+`mobile/test/` 下除业务单测外还有两类界面防线：
+
+- `layout_guard_test.dart`：在 360×640、390×844、320×568 三种尺寸下断言 7 个关键页面无 RenderFlex 溢出，并检查主按钮可点击且完整位于屏幕内。
+- `golden_test.dart`（alchemist）：7 个关键界面状态 × 小屏/标准屏 + 1 张大字模式，共 15 个场景做像素级截图比对（容差 1%），基准图在 `mobile/test/goldens/ci/`。
+
+```bash
+cd mobile
+flutter test                    # 跑全部测试（含截图比对）
+flutter test --update-goldens   # 改版后重新生成基准图
+```
+
+CI 版基准图的文字是色块（alchemist 为保证跨平台一致）；本地不带 `CI` 环境变量运行时，会在 `mobile/test/goldens/<platform>/` 另生成带真实中文的可读版供肉眼检查，该目录不入库。仓库内置 Noto Sans SC 子集字体（`mobile/assets/fonts/`，SIL OFL 协议）统一真机与测试环境的中文显示。
+
 ## 相关文档
 
 - [产品需求文档 PRD v1.1](docs/PRD.md)
