@@ -51,7 +51,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('联调与 1v1 配对'),
+        title: const Text('配对设置'),
         backgroundColor: Colors.transparent,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
@@ -71,7 +71,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('0. 后端服务连接', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                        const Text('服务器', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
@@ -162,7 +162,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               ),
             ),
             const SizedBox(height: 18),
-            const Text('1. 挑选初始猫咪品种', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            const Text('领养猫咪', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -179,7 +179,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
             TextField(
               controller: _catNameCtrl,
               decoration: InputDecoration(
-                labelText: '给小猫起个名字',
+                labelText: '小猫名字',
                 filled: true,
                 fillColor: Colors.white,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
@@ -199,8 +199,8 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                   ),
                   subtitle: Text(
                     state.isPaired
-                        ? '如需更换猫咪或解除配对，请到「我们」页面发起解绑'
-                        : '把邀请码发给另一半，对方输入后即可进入同一间小屋',
+                        ? '解除请到「我们」页'
+                        : '把配对码发给另一半',
                     style: const TextStyle(fontSize: 12),
                   ),
                   trailing: state.inviteCode.isEmpty
@@ -229,16 +229,12 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                       setState(() => _adopting = false);
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
                     },
-              child: Text(_adopting
-                  ? '提交中...'
-                  : (state.inviteCode.isEmpty
-                      ? '发起领养并生成配对码'
-                      : '发起领养（当前邀请码：${state.inviteCode}）')),
+              child: Text(_adopting ? '提交中...' : '发起领养'),
             ),
             const SizedBox(height: 24),
             const Divider(),
             const SizedBox(height: 16),
-            const Text('2. 或者输入对方配对码加入小屋', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            const Text('加入对方的小屋', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             TextField(
               controller: _codeCtrl,
