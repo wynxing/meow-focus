@@ -17,6 +17,7 @@ class AppTheme {
 
   static ThemeData get warmTheme => ThemeData(
         useMaterial3: true,
+        fontFamily: 'MeowSans',
         scaffoldBackgroundColor: creamPaper,
         cardColor: Colors.white,
         colorScheme: ColorScheme.fromSeed(

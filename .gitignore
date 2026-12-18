@@ -25,3 +25,9 @@ mobile/ios/Pods/
 mobile/ios/.symlinks/
 mobile/android/.gradle/
 mobile/android/local.properties
+
+# Golden test artifacts: only the CI baseline (mobile/test/goldens/ci) is committed.
+mobile/test/goldens/windows/
+mobile/test/goldens/linux/
+mobile/test/goldens/macos/
+mobile/test/failures/

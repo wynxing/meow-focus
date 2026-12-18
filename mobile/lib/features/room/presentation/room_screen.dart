@@ -44,17 +44,23 @@ class RoomScreen extends ConsumerWidget {
                             state.hasAdoptedCat
                                 ? '${state.cat.name} · ${state.cat.stageLabel} Lv.${state.cat.level}'
                                 : '尚未领养猫咪 · 先去挑一只吧',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.cocoaText),
                           ),
                           Row(
                             children: [
                               if (state.partner.isFocusingNow)
                                 Container(width: 7, height: 7, margin: const EdgeInsets.only(right: 5), decoration: const BoxDecoration(color: AppTheme.sageGreen, shape: BoxShape.circle)),
-                              Text(
-                                state.hasAdoptedCat
-                                    ? 'TA 今日专注 ${state.partner.todayFocusMinutes}m'
-                                    : '个人专注金币会一直保留哦',
-                                style: const TextStyle(fontSize: 11, color: AppTheme.warmPencilLine),
+                              Flexible(
+                                child: Text(
+                                  state.hasAdoptedCat
+                                      ? 'TA 今日专注 ${state.partner.todayFocusMinutes}m'
+                                      : '个人专注金币会一直保留哦',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11, color: AppTheme.warmPencilLine),
+                                ),
                               ),
                             ],
                           ),
@@ -189,11 +195,12 @@ class RoomScreen extends ConsumerWidget {
               ] else
                 Expanded(
                   child: Center(
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
+                    child: SingleChildScrollView(
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
                           children: [
                             const Text('🏡', style: TextStyle(fontSize: 44)),
                             const SizedBox(height: 12),
@@ -213,7 +220,8 @@ class RoomScreen extends ConsumerWidget {
                               icon: const Icon(Icons.pets_rounded),
                               label: const Text('去领养或配对'),
                             ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
