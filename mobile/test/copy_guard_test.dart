@@ -8,7 +8,7 @@ import 'package:meow_focus/core/providers/app_providers.dart';
 import 'support/ui_test_harness.dart';
 
 /// 见 docs/UI_GUIDELINES.md：主界面不放解释性长文案，
-/// 单条可见中文文本不超过 [maxCopyLength] 个字，超出的说明应收进按需层。
+/// 常驻层单条可见中文文本不超过 [maxCopyLength] 个字，超出的说明应收进按需层。
 const int maxCopyLength = 24;
 
 class _CopyScreenCase {
@@ -31,19 +31,22 @@ const _screens = <_CopyScreenCase>[
 
 final _cjk = RegExp(r'[\u4e00-\u9fff]');
 
-/// 收集当前界面树里超过 [maxCopyLength] 字的中文文本。
-List<String> longCjkTexts(WidgetTester tester) {
-  final offenders = <String>[];
+List<String> _cjkTexts(WidgetTester tester) {
+  final texts = <String>[];
   for (final element in find.byType(Text).evaluate()) {
     final widget = element.widget as Text;
     final copy = widget.data ?? widget.textSpan?.toPlainText() ?? '';
-    if (!_cjk.hasMatch(copy)) continue;
-    if (copy.runes.length > maxCopyLength) {
-      offenders.add(copy);
-    }
+    if (_cjk.hasMatch(copy)) texts.add(copy);
   }
-  return offenders;
+  return texts;
 }
+
+/// 收集当前界面树里超过 [maxCopyLength] 字的中文文本。
+List<String> longCjkTexts(WidgetTester tester) =>
+    _cjkTexts(tester).where((copy) => copy.runes.length > maxCopyLength).toList();
+
+/// 当前界面树里中文文本条目数，用来证明守卫确实扫到了内容而不是空转。
+int scannedCjkTexts(WidgetTester tester) => _cjkTexts(tester).length;
 
 void main() {
   setUpAll(loadMeowFonts);
@@ -71,8 +74,13 @@ void main() {
           size: size,
         );
 
-        final offenders = longCjkTexts(tester);
+        expect(
+          scannedCjkTexts(tester),
+          greaterThan(0),
+          reason: '${screen.label} 没有扫到任何中文文案，界面可能未渲染',
+        );
 
+        final offenders = longCjkTexts(tester);
         expect(
           offenders,
           isEmpty,
@@ -81,5 +89,29 @@ void main() {
         );
       });
     }
+
+    // 超长视口把 ListView 的懒加载内容整段构建出来，避免只扫到首屏。
+    testWidgets('${screen.label} exposes full-list copy within $maxCopyLength chars', (tester) async {
+      await pumpMeowRoute(
+        tester,
+        seeded: screen.buildState(),
+        path: screen.path,
+        size: const Size(390, 2400),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(
+        scannedCjkTexts(tester),
+        greaterThanOrEqualTo(3),
+        reason: '${screen.label} 在超长视口下扫到的中文文案过少，懒加载内容可能未覆盖',
+      );
+
+      final offenders = longCjkTexts(tester);
+      expect(
+        offenders,
+        isEmpty,
+        reason: '${screen.label} 的完整列表出现超过 $maxCopyLength 字的中文文案 $offenders',
+      );
+    });
   }
 }
