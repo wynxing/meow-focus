@@ -91,7 +91,8 @@ class SeededAppController extends AppController {
 /// Loads the bundled CJK font under the family name declared in [AppTheme].
 Future<void> loadMeowFonts() async {
   final loader = FontLoader('MeowSans')
-    ..addFont(rootBundle.load('assets/fonts/MeowSans-Regular.ttf'));
+    ..addFont(rootBundle.load('assets/fonts/MeowSans-Regular.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/MeowSans-Bold.ttf'));
   await loader.load();
 }
 
