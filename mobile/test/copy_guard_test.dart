@@ -31,8 +31,33 @@ const _screens = <_CopyScreenCase>[
 
 final _cjk = RegExp(r'[\u4e00-\u9fff]');
 
+/// 收集当前界面树里超过 [maxCopyLength] 字的中文文本。
+List<String> longCjkTexts(WidgetTester tester) {
+  final offenders = <String>[];
+  for (final element in find.byType(Text).evaluate()) {
+    final widget = element.widget as Text;
+    final copy = widget.data ?? widget.textSpan?.toPlainText() ?? '';
+    if (!_cjk.hasMatch(copy)) continue;
+    if (copy.runes.length > maxCopyLength) {
+      offenders.add(copy);
+    }
+  }
+  return offenders;
+}
+
 void main() {
   setUpAll(loadMeowFonts);
+
+  testWidgets('guard catches an over-long CJK label', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Text('这是一条明显超过二十四个字上限的解释性说明文案用来测试守卫能否发现'),
+        ),
+      ),
+    );
+    expect(longCjkTexts(tester), isNotEmpty);
+  });
 
   for (final screen in _screens) {
     for (final size in <Size>[smallViewport.value, standardViewport.value]) {
@@ -46,15 +71,7 @@ void main() {
           size: size,
         );
 
-        final offenders = <String>[];
-        for (final element in find.byType(Text).evaluate()) {
-          final widget = element.widget as Text;
-          final copy = widget.data ?? widget.textSpan?.toPlainText() ?? '';
-          if (!_cjk.hasMatch(copy)) continue;
-          if (copy.runes.length > maxCopyLength) {
-            offenders.add(copy);
-          }
-        }
+        final offenders = longCjkTexts(tester);
 
         expect(
           offenders,
