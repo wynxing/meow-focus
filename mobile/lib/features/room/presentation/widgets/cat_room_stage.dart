@@ -1,7 +1,7 @@
-// Defer standalone material_ui migration until plugin ecosystem stabilizes.
-// ignore: deprecated_member_use
 import 'dart:math' as math;
 
+// Defer standalone material_ui migration until plugin ecosystem stabilizes.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../../../../core/assets/asset_manifest.dart';
@@ -94,10 +94,10 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
             ),
           if (widget.showStarryWall)
             Positioned(
-              left: 792,
-              top: 214,
-              width: 236,
-              height: 236,
+              left: 838,
+              top: 562,
+              width: 244,
+              height: 244,
               child: Image.asset(AssetManifest.v2ItemIcons['decor_starry_wall']!, fit: BoxFit.contain),
             ),
           if (widget.showFeatherToy)
@@ -108,12 +108,25 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
               height: 218,
               child: Transform.rotate(angle: -0.25, child: Image.asset(AssetManifest.v2ItemIcons['toy_feather']!, fit: BoxFit.contain)),
             ),
+          // 猫身与地毯的接触阴影（硬边平涂影，压住贴纸感）
+          Positioned(
+            left: 176,
+            top: 1500,
+            width: 520,
+            height: 132,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppTheme.risoInk.withValues(alpha: 0.13),
+                borderRadius: BorderRadius.all(Radius.elliptical(260, 66)),
+              ),
+            ),
+          ),
           // 猫咪本体：猫窝锚点（窝心约在画面 38%, 75.5%）
           Positioned(
-            left: 68,
-            top: 1010,
-            width: 720,
-            height: 720,
+            left: 96,
+            top: 1020,
+            width: 620,
+            height: 620,
             child: Transform.scale(
               scale: stageScale,
               alignment: Alignment.bottomCenter,
@@ -172,11 +185,11 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
           ),
           if (widget.latestNote.trim().isNotEmpty)
             Positioned(
-              left: 96,
-              top: 620,
-              width: 430,
+              left: 520,
+              top: 890,
+              width: 300,
               child: Transform.rotate(
-                angle: -0.035,
+                angle: 0.025,
                 child: InkPanel(
                   padding: const EdgeInsets.fromLTRB(22, 18, 22, 20),
                   radius: 16,
@@ -197,9 +210,9 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
     final tinted = isNight
         ? ColorFiltered(
             colorFilter: const ColorFilter.matrix([
-              0.55, 0, 0, 0, 16,
-              0, 0.60, 0, 0, 22,
-              0, 0, 0.78, 0, 48,
+              0.66, 0, 0, 0, 14,
+              0, 0.62, 0, 0, 16,
+              0, 0, 0.72, 0, 36,
               0, 0, 0, 1, 0,
             ]),
             child: scene,

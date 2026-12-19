@@ -1,7 +1,7 @@
-// Defer standalone material_ui migration until plugin ecosystem stabilizes.
-// ignore: deprecated_member_use
 import 'dart:math' as math;
 
+// Defer standalone material_ui migration until plugin ecosystem stabilizes.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../assets/asset_manifest.dart';
@@ -111,7 +111,7 @@ class _RisoGlyphPainter extends CustomPainter {
         canvas.clipRect(Rect.fromLTWH(0, 0, w, h));
         canvas.drawPath(ear, stroke..strokeWidth = w * 0.07);
         canvas.restore();
-        stroke..strokeWidth = w * 0.085;
+        stroke.strokeWidth = w * 0.085;
         canvas.drawLine(Offset(c.dx - w * 0.11, c.dy - h * 0.11), Offset(c.dx + w * 0.11, c.dy + h * 0.11), stroke);
         canvas.drawLine(Offset(c.dx + w * 0.11, c.dy - h * 0.11), Offset(c.dx - w * 0.11, c.dy + h * 0.11), stroke);
       case RisoGlyphKind.paw:
