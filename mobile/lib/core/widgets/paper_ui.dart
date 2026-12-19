@@ -9,7 +9,7 @@ import '../theme/app_theme.dart';
 
 /// 莫比乌斯清线 × Risograph 海报质感的通用小组件：
 /// 硬边墨线描边、硬投影、纸纹颗粒、手绘感图标。
-enum RisoGlyphKind { hourglass, bowl, sun, moon, coin, paw, link, fish, play, stop, info, sound }
+enum RisoGlyphKind { hourglass, bowl, sun, moon, coin, paw, link, fish, play, stop, info, sound, back, refresh, copy, home, timer, shop, heart }
 
 class RisoGlyph extends StatelessWidget {
   const RisoGlyph(this.kind, {super.key, this.size = 22, this.color = AppTheme.risoInk});
@@ -157,6 +157,64 @@ class _RisoGlyphPainter extends CustomPainter {
         canvas.drawPath(speaker, stroke);
         canvas.drawArc(Rect.fromCircle(center: Offset(w * 0.52, h * 0.5), radius: w * 0.16), -0.9, 1.8, false, stroke);
         canvas.drawArc(Rect.fromCircle(center: Offset(w * 0.52, h * 0.5), radius: w * 0.3), -0.9, 1.8, false, stroke);
+      case RisoGlyphKind.back:
+        final p = Path()
+          ..moveTo(w * 0.72, h * 0.22)
+          ..lineTo(w * 0.32, h * 0.5)
+          ..lineTo(w * 0.72, h * 0.78);
+        canvas.drawPath(p, stroke);
+      case RisoGlyphKind.refresh:
+        canvas.drawArc(Rect.fromCircle(center: Offset(w * 0.5, h * 0.5), radius: w * 0.3), -math.pi * 0.35, math.pi * 1.55, false, stroke);
+        final arrow = Path()
+          ..moveTo(w * 0.68, h * 0.14)
+          ..lineTo(w * 0.76, h * 0.34)
+          ..lineTo(w * 0.55, h * 0.31);
+        canvas.drawPath(arrow, stroke..strokeWidth = w * 0.075);
+        stroke.strokeWidth = w * 0.085;
+      case RisoGlyphKind.copy:
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.32, h * 0.2, w * 0.46, h * 0.5), Radius.circular(w * 0.08)), stroke);
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.16, h * 0.36, w * 0.46, h * 0.5), Radius.circular(w * 0.08)), stroke);
+      case RisoGlyphKind.home:
+        final roof = Path()
+          ..moveTo(w * 0.12, h * 0.48)
+          ..lineTo(w * 0.5, h * 0.16)
+          ..lineTo(w * 0.88, h * 0.48);
+        canvas.drawPath(roof, stroke);
+        final house = Path()
+          ..moveTo(w * 0.24, h * 0.46)
+          ..lineTo(w * 0.24, h * 0.84)
+          ..lineTo(w * 0.76, h * 0.84)
+          ..lineTo(w * 0.76, h * 0.46);
+        canvas.drawPath(house, stroke);
+        canvas.drawLine(Offset(w * 0.44, h * 0.84), Offset(w * 0.44, h * 0.62), stroke);
+        canvas.drawLine(Offset(w * 0.56, h * 0.84), Offset(w * 0.56, h * 0.62), stroke);
+        canvas.drawLine(Offset(w * 0.44, h * 0.62), Offset(w * 0.56, h * 0.62), stroke);
+      case RisoGlyphKind.timer:
+        canvas.drawCircle(Offset(w * 0.5, h * 0.56), w * 0.3, stroke);
+        canvas.drawLine(Offset(w * 0.5, h * 0.56), Offset(w * 0.5, h * 0.36), stroke);
+        canvas.drawLine(Offset(w * 0.5, h * 0.56), Offset(w * 0.64, h * 0.64), stroke);
+        canvas.drawLine(Offset(w * 0.38, h * 0.14), Offset(w * 0.62, h * 0.14), stroke);
+        canvas.drawLine(Offset(w * 0.5, h * 0.14), Offset(w * 0.5, h * 0.24), stroke);
+      case RisoGlyphKind.shop:
+        final awning = Path()
+          ..moveTo(w * 0.14, h * 0.38)
+          ..lineTo(w * 0.22, h * 0.18)
+          ..lineTo(w * 0.78, h * 0.18)
+          ..lineTo(w * 0.86, h * 0.38)
+          ..close();
+        canvas.drawPath(awning, stroke);
+        canvas.drawLine(Offset(w * 0.14, h * 0.38), Offset(w * 0.86, h * 0.38), stroke);
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.22, h * 0.38, w * 0.56, h * 0.44), Radius.circular(w * 0.04)), stroke);
+        canvas.drawRect(Rect.fromLTWH(w * 0.42, h * 0.6, w * 0.16, h * 0.22), stroke);
+      case RisoGlyphKind.heart:
+        final heart = Path()
+          ..moveTo(w * 0.5, h * 0.82)
+          ..cubicTo(w * 0.12, h * 0.58, w * 0.16, h * 0.24, w * 0.38, h * 0.24)
+          ..cubicTo(w * 0.46, h * 0.24, w * 0.5, h * 0.32, w * 0.5, h * 0.38)
+          ..cubicTo(w * 0.5, h * 0.32, w * 0.54, h * 0.24, w * 0.62, h * 0.24)
+          ..cubicTo(w * 0.84, h * 0.24, w * 0.88, h * 0.58, w * 0.5, h * 0.82)
+          ..close();
+        canvas.drawPath(heart, fill);
       case RisoGlyphKind.link:
         final rectA = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(w * 0.38, h * 0.5), width: w * 0.44, height: h * 0.26), Radius.circular(w * 0.13));
         final rectB = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(w * 0.62, h * 0.5), width: w * 0.44, height: h * 0.26), Radius.circular(w * 0.13));
@@ -232,14 +290,19 @@ class InkPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: padding,
       decoration: BoxDecoration(
-        color: color,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor, width: 1.6),
         boxShadow: [BoxShadow(color: borderColor.withValues(alpha: 0.9), offset: shadowOffset, blurRadius: 0)],
       ),
-      child: child,
+      child: Material(
+        color: color,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: BorderSide(color: borderColor, width: 1.6),
+        ),
+        child: Padding(padding: padding, child: child),
+      ),
     );
   }
 }
@@ -254,6 +317,7 @@ class PaperButton extends StatefulWidget {
     this.primary = true,
     this.expand = false,
     this.height = 52,
+    this.fontSize = 16,
     this.padding = const EdgeInsets.symmetric(horizontal: 18),
   });
 
@@ -263,6 +327,7 @@ class PaperButton extends StatefulWidget {
   final bool primary;
   final bool expand;
   final double? height;
+  final double fontSize;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -294,7 +359,7 @@ class _PaperButtonState extends State<PaperButton> {
                 widget.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontFamily: 'MeowSans', fontSize: 16, fontWeight: FontWeight.w700, color: fg),
+                style: TextStyle(fontFamily: 'MeowSans', fontSize: widget.fontSize, fontWeight: FontWeight.w700, color: fg),
               ),
             ),
           ],
@@ -334,29 +399,73 @@ class PaperIconButton extends StatelessWidget {
   const PaperIconButton({super.key, required this.child, required this.onPressed, this.tooltip, this.size = 42});
 
   final Widget child;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final String? tooltip;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final button = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onPressed,
-      child: Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: AppTheme.risoPaper,
-          shape: BoxShape.circle,
-          border: Border.all(color: AppTheme.risoInk, width: 1.6),
-          boxShadow: const [BoxShadow(color: AppTheme.risoInk, offset: Offset(2, 3), blurRadius: 0)],
+    final button = Opacity(
+      opacity: onPressed == null ? 0.45 : 1,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppTheme.risoPaper,
+            shape: BoxShape.circle,
+            border: Border.all(color: AppTheme.risoInk, width: 1.6),
+            boxShadow: const [BoxShadow(color: AppTheme.risoInk, offset: Offset(2, 3), blurRadius: 0)],
+          ),
+          child: child,
         ),
-        child: child,
       ),
     );
     return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+  }
+}
+
+/// 可选中的纸片小胶囊（分类筛选、时长/白噪音、品种选择等）。
+class RisoChip extends StatelessWidget {
+  const RisoChip({super.key, required this.label, required this.selected, required this.onTap, this.icon});
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+  final RisoGlyphKind? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? AppTheme.risoPaper : AppTheme.risoInk;
+    return Opacity(
+      opacity: onTap == null ? 0.45 : 1,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.risoTerracotta : AppTheme.risoPaper,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppTheme.risoInk, width: 1.5),
+            boxShadow: const [BoxShadow(color: AppTheme.risoInk, offset: Offset(1.5, 2), blurRadius: 0)],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[RisoGlyph(icon!, size: 13, color: fg), const SizedBox(width: 4)],
+              Text(
+                label,
+                style: TextStyle(fontFamily: 'MeowSans', fontSize: 12, fontWeight: FontWeight.w700, color: fg),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
