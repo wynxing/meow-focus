@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/assets/asset_manifest.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/paper_ui.dart';
 
 class PairingScreen extends ConsumerStatefulWidget {
   const PairingScreen({super.key});
@@ -43,6 +44,31 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     super.dispose();
   }
 
+  InputDecoration _fieldDecoration({String? label, String? hint}) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      labelStyle: const TextStyle(fontFamily: 'MeowSans', fontSize: 12, color: AppTheme.risoInk),
+      hintStyle: const TextStyle(fontFamily: 'MeowSans', fontSize: 12.5, color: AppTheme.risoWarmGrey),
+      filled: true,
+      fillColor: const Color(0xFFFBF8EF),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppTheme.risoInk, width: 1.4),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppTheme.risoTerracottaDeep, width: 1.8),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String text) => Text(
+        text,
+        style: const TextStyle(fontFamily: 'MeowSans', fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
+      );
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appControllerProvider);
@@ -50,220 +76,293 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     const breeds = ['orange', 'calico', 'ragdoll', 'british_shorthair', 'siamese'];
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('配对设置'),
-        backgroundColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.go('/room'),
-        ),
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('服务器', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: state.isOnline
-                                ? AppTheme.sageGreen.withValues(alpha: 0.28)
-                                : AppTheme.linenWall,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            state.isOnline ? '已连线 #${state.self.userId}' : '本地演示',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _serverCtrl,
-                      decoration: InputDecoration(
-                        labelText: '后端 API 地址',
-                        hintText: 'http://localhost:8080/api/v1',
-                        filled: true,
-                        fillColor: AppTheme.creamPaper,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+      backgroundColor: AppTheme.risoPaper,
+      body: Stack(
+        children: [
+          const Positioned.fill(child: PaperGrain(opacity: 0.35)),
+          SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                  child: Row(
+                    children: [
+                      PaperIconButton(
+                        tooltip: '返回',
+                        size: 38,
+                        onPressed: () => context.go('/room'),
+                        child: const RisoGlyph(RisoGlyphKind.back, size: 18),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        ActionChip(
-                          label: const Text('本机 localhost', style: TextStyle(fontSize: 11)),
-                          onPressed: () => _serverCtrl.text = 'http://localhost:8080/api/v1',
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          '配对设置',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontFamily: 'MeowSans', fontSize: 19, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
                         ),
-                        ActionChip(
-                          label: const Text('安卓模拟器 10.0.2.2', style: TextStyle(fontSize: 11)),
-                          onPressed: () => _serverCtrl.text = 'http://10.0.2.2:8080/api/v1',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _nicknameCtrl,
-                      decoration: InputDecoration(
-                        labelText: '我的昵称',
-                        filled: true,
-                        fillColor: AppTheme.creamPaper,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: _connecting
-                                ? null
-                                : () async {
-                                    setState(() => _connecting = true);
-                                    final msg = await controller.connectAndLogin(
-                                      serverUrl: _serverCtrl.text,
-                                      nickname: _nicknameCtrl.text,
-                                    );
-                                    if (!context.mounted) return;
-                                    _serverCtrl.text = ref.read(appControllerProvider).serverUrl;
-                                    setState(() => _connecting = false);
-                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-                                  },
-                            child: Text(_connecting ? '连接中...' : '连接并登录'),
-                          ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                    children: [
+                      InkPanel(
+                        radius: 16,
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Text(
+                                  '服务器',
+                                  style: TextStyle(fontFamily: 'MeowSans', fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
+                                ),
+                                const Spacer(),
+                                InkTag(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                  color: state.isOnline
+                                      ? AppTheme.risoPowderBlue.withValues(alpha: 0.85)
+                                      : AppTheme.risoPaper,
+                                  child: Text(
+                                    state.isOnline ? '已连线 #${state.self.userId}' : '本地演示',
+                                    style: const TextStyle(fontFamily: 'MeowSans', fontSize: 10.5, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _serverCtrl,
+                              style: const TextStyle(fontFamily: 'MeowSans', fontSize: 13, color: AppTheme.risoInk),
+                              decoration: _fieldDecoration(label: '后端 API 地址', hint: 'http://localhost:8080/api/v1'),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                RisoChip(
+                                  label: '本机 localhost',
+                                  selected: false,
+                                  onTap: () => _serverCtrl.text = 'http://localhost:8080/api/v1',
+                                ),
+                                RisoChip(
+                                  label: '安卓模拟器 10.0.2.2',
+                                  selected: false,
+                                  onTap: () => _serverCtrl.text = 'http://10.0.2.2:8080/api/v1',
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _nicknameCtrl,
+                              style: const TextStyle(fontFamily: 'MeowSans', fontSize: 13, color: AppTheme.risoInk),
+                              decoration: _fieldDecoration(label: '我的昵称'),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: PaperButton(
+                                    expand: true,
+                                    height: 46,
+                                    fontSize: 14.5,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                                    label: _connecting ? '连接中...' : '连接并登录',
+                                    onPressed: _connecting
+                                        ? null
+                                        : () async {
+                                            setState(() => _connecting = true);
+                                            final msg = await controller.connectAndLogin(
+                                              serverUrl: _serverCtrl.text,
+                                              nickname: _nicknameCtrl.text,
+                                            );
+                                            if (!context.mounted) return;
+                                            _serverCtrl.text = ref.read(appControllerProvider).serverUrl;
+                                            setState(() => _connecting = false);
+                                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                                          },
+                                  ),
+                                ),
+                                if (state.isOnline) ...[
+                                  const SizedBox(width: 8),
+                                  PaperButton(
+                                    primary: false,
+                                    height: 46,
+                                    fontSize: 12.5,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                                    label: '切回演示',
+                                    onPressed: () {
+                                      controller.disconnectToDemo();
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text('已切回本地演示模式')),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
                         ),
-                        if (state.isOnline) ...[
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: () {
-                              controller.disconnectToDemo();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('已切回本地演示模式')),
-                              );
-                            },
-                            child: const Text('切回演示'),
+                      ),
+                      const SizedBox(height: 16),
+                      _sectionTitle('领养猫咪'),
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Container(
+                            width: 62,
+                            height: 62,
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFBF8EF),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: AppTheme.risoInk, width: 1.5),
+                              boxShadow: const [BoxShadow(color: AppTheme.risoInk, offset: Offset(2, 3), blurRadius: 0)],
+                            ),
+                            child: Image.asset(
+                              AssetManifest.v2CatAsset(_selectedBreed, study: false),
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const RisoGlyph(RisoGlyphKind.paw, size: 30),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: _catNameCtrl,
+                              style: const TextStyle(fontFamily: 'MeowSans', fontSize: 13, color: AppTheme.risoInk),
+                              decoration: _fieldDecoration(label: '小猫名字'),
+                            ),
                           ),
                         ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            const Text('领养猫咪', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: breeds
-                  .map((b) => ChoiceChip(
-                        label: Text(AssetManifest.breedDisplayName(b)),
-                        selected: _selectedBreed == b,
-                        onSelected: (_) => setState(() => _selectedBreed = b),
-                      ))
-                  .toList(),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _catNameCtrl,
-              decoration: InputDecoration(
-                labelText: '小猫名字',
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (state.isOnline && (state.isPaired || state.inviteCode.isNotEmpty))
-              Card(
-                color: AppTheme.sageGreen.withValues(alpha: 0.16),
-                margin: const EdgeInsets.only(bottom: 14),
-                child: ListTile(
-                  title: Text(
-                    state.isPaired
-                        ? '已与 ${state.partner.nickname} 配对成功'
-                        : '当前配对码：${state.inviteCode}',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    state.isPaired
-                        ? '解除请到「我们」页'
-                        : '把配对码发给另一半',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  trailing: state.inviteCode.isEmpty
-                      ? null
-                      : TextButton.icon(
-                          onPressed: () async {
-                            await Clipboard.setData(ClipboardData(text: state.inviteCode));
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('已复制配对码：${state.inviteCode}')),
-                            );
-                          },
-                          icon: const Icon(Icons.copy_rounded, size: 16),
-                          label: const Text('复制'),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: breeds
+                            .map(
+                              (b) => RisoChip(
+                                label: AssetManifest.breedDisplayName(b),
+                                selected: _selectedBreed == b,
+                                onTap: () => setState(() => _selectedBreed = b),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      if (state.isOnline && (state.isPaired || state.inviteCode.isNotEmpty)) ...[
+                        const SizedBox(height: 12),
+                        InkPanel(
+                          radius: 14,
+                          padding: const EdgeInsets.all(12),
+                          shadowOffset: const Offset(2, 3),
+                          color: AppTheme.risoPowderBlue.withValues(alpha: 0.38),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                state.isPaired
+                                    ? '已与 ${state.partner.nickname} 配对成功'
+                                    : '当前配对码：${state.inviteCode}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontFamily: 'MeowSans', fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.risoInk),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                state.isPaired ? '解除请到「我们」页' : '把配对码发给另一半',
+                                style: const TextStyle(fontFamily: 'MeowSans', fontSize: 11.5, color: AppTheme.risoInk),
+                              ),
+                              if (state.inviteCode.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () async {
+                                      await Clipboard.setData(ClipboardData(text: state.inviteCode));
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('已复制配对码：${state.inviteCode}')),
+                                      );
+                                    },
+                                    child: InkTag(
+                                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const RisoGlyph(RisoGlyphKind.copy, size: 14),
+                                          const SizedBox(width: 4),
+                                          const Text(
+                                            '复制',
+                                            style: TextStyle(fontFamily: 'MeowSans', fontSize: 11.5, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
+                      ],
+                      const SizedBox(height: 12),
+                      PaperButton(
+                        expand: true,
+                        label: _adopting ? '提交中...' : '发起领养',
+                        onPressed: _adopting
+                            ? null
+                            : () async {
+                                setState(() => _adopting = true);
+                                final catName = _catNameCtrl.text.trim().isEmpty ? '团子' : _catNameCtrl.text.trim();
+                                final msg = await controller.adoptCat(catName, _selectedBreed);
+                                if (!context.mounted) return;
+                                setState(() => _adopting = false);
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                              },
+                      ),
+                      const SizedBox(height: 20),
+                      const Divider(height: 1, thickness: 1, color: Color(0x3327242A)),
+                      const SizedBox(height: 16),
+                      _sectionTitle('加入对方的小屋'),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _codeCtrl,
+                        style: const TextStyle(fontFamily: 'MeowSans', fontSize: 13, color: AppTheme.risoInk),
+                        decoration: _fieldDecoration(hint: '例如 MEOW01'),
+                      ),
+                      const SizedBox(height: 12),
+                      PaperButton(
+                        expand: true,
+                        primary: false,
+                        label: _pairing ? '配对中...' : '输入配对码并进入小屋',
+                        onPressed: _pairing
+                            ? null
+                            : () async {
+                                setState(() => _pairing = true);
+                                final err = await controller.completePairing(_codeCtrl.text);
+                                if (!context.mounted) return;
+                                setState(() => _pairing = false);
+                                if (err != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                                  return;
+                                }
+                                context.go('/room');
+                              },
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            FilledButton(
-              onPressed: _adopting
-                  ? null
-                  : () async {
-                      setState(() => _adopting = true);
-                      final catName = _catNameCtrl.text.trim().isEmpty ? '团子' : _catNameCtrl.text.trim();
-                      final msg = await controller.adoptCat(catName, _selectedBreed);
-                      if (!context.mounted) return;
-                      setState(() => _adopting = false);
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-                    },
-              child: Text(_adopting ? '提交中...' : '发起领养'),
+              ],
             ),
-            const SizedBox(height: 24),
-            const Divider(),
-            const SizedBox(height: 16),
-            const Text('加入对方的小屋', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _codeCtrl,
-              decoration: InputDecoration(
-                hintText: '例如 MEOW01',
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
-              ),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: _pairing
-                  ? null
-                  : () async {
-                      setState(() => _pairing = true);
-                      final err = await controller.completePairing(_codeCtrl.text);
-                      if (!context.mounted) return;
-                      setState(() => _pairing = false);
-                      if (err != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                        return;
-                      }
-                      context.go('/room');
-                    },
-              child: Text(_pairing ? '配对中...' : '输入配对码并进入小屋'),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

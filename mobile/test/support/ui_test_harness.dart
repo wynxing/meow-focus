@@ -53,6 +53,28 @@ const goldenRoomAssets = <String>[
   'assets/images/room/room_bg_day.png',
   'assets/images/room/room_bg_night.png',
   'assets/images/room/toy_feather.png',
+  // 改版 v2：满屏场景板、透明猫咪母版、商店图标、纸纹颗粒
+  'assets/images/v2/grain_tile.png',
+  'assets/images/v2/home_bg_day.jpg',
+  'assets/images/v2/study_bg_night.jpg',
+  'assets/images/v2/cats/cat_orange_home.png',
+  'assets/images/v2/cats/cat_orange_study.png',
+  'assets/images/v2/cats/cat_ragdoll_home.png',
+  'assets/images/v2/cats/cat_ragdoll_study.png',
+  'assets/images/v2/cats/cat_calico_home.png',
+  'assets/images/v2/cats/cat_calico_study.png',
+  'assets/images/v2/cats/cat_siamese_home.png',
+  'assets/images/v2/cats/cat_siamese_study.png',
+  'assets/images/v2/cats/cat_british_shorthair_home.png',
+  'assets/images/v2/cats/cat_british_shorthair_study.png',
+  'assets/images/v2/icons/staple_basic.png',
+  'assets/images/v2/icons/staple_can.png',
+  'assets/images/v2/icons/snack_fish.png',
+  'assets/images/v2/icons/snack_strip.png',
+  'assets/images/v2/icons/toy_feather.png',
+  'assets/images/v2/icons/decor_sunflower_bed.png',
+  'assets/images/v2/icons/decor_window.png',
+  'assets/images/v2/icons/decor_starry_wall.png',
 ];
 
 Future<void> precacheGoldenImages(WidgetTester tester) async {

@@ -17,6 +17,8 @@ import 'package:meow_focus/features/room/presentation/room_screen.dart';
 import 'package:meow_focus/features/room/presentation/widgets/cat_room_stage.dart';
 import 'package:meow_focus/main.dart';
 
+import 'support/ui_test_harness.dart';
+
 class _FakeSoundService implements SoundService {
   String? activeNoise;
   int stopCount = 0;
@@ -477,7 +479,27 @@ void main() {
     expect(find.byType(CatRoomStage), findsNothing);
     expect(find.text('喂食'), findsNothing);
     expect(find.text('去领养或配对'), findsOneWidget);
-    expect(find.text('去领养'), findsOneWidget);
+    expect(find.text('开始专注'), findsNothing, reason: 'empty room keeps a single CTA instead of duplicate bottom actions');
+  });
+
+  testWidgets('Focus study cat accepts body rubs without disrupting the timer', (tester) async {
+    await pumpMeowRoute(tester, seeded: roomPairedDay(), path: '/focus');
+    final zone = find.byKey(const ValueKey('study-cat-pet-zone'));
+    expect(zone, findsOneWidget);
+
+    final center = tester.getCenter(zone);
+    final gesture = await tester.startGesture(center);
+    await gesture.moveBy(const Offset(36, -6));
+    await tester.pump(const Duration(milliseconds: 120));
+    await gesture.moveBy(const Offset(-64, 4));
+    await tester.pump(const Duration(milliseconds: 120));
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('25:00'), findsOneWidget);
+    expect(find.text('陪学中'), findsNothing);
+    expect(find.text('开始番茄钟'), findsOneWidget);
   });
 
   test('ApiClient maps backend errors to friendly Chinese messages', () {
