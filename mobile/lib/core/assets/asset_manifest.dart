@@ -97,6 +97,31 @@ class AssetManifest {
     }
   }
 
+  static const String v2HomeBackground = 'assets/images/v2/home_bg_day.jpg';
+  static const String v2StudyBackground = 'assets/images/v2/study_bg_night.jpg';
+  static const String v2GrainTile = 'assets/images/v2/grain_tile.png';
+
+  /// 改版后的猫咪透明母版：home = 窝里趴（捏脸摸头），study = 桌上趴（摸身体）。
+  static String v2CatAsset(String breed, {required bool study}) {
+    const breeds = {'orange', 'ragdoll', 'calico', 'siamese', 'british_shorthair'};
+    final key = breeds.contains(breed) ? breed : 'orange';
+    return 'assets/images/v2/cats/cat_${key}_${study ? 'study' : 'home'}.png';
+  }
+
+  /// 改版后的 8 个商店图标，文件名与道具 id 一一对应。
+  static const Map<String, String> v2ItemIcons = {
+    'staple_basic': 'assets/images/v2/icons/staple_basic.png',
+    'staple_can': 'assets/images/v2/icons/staple_can.png',
+    'snack_fish': 'assets/images/v2/icons/snack_fish.png',
+    'snack_strip': 'assets/images/v2/icons/snack_strip.png',
+    'toy_feather': 'assets/images/v2/icons/toy_feather.png',
+    'decor_sunflower_bed': 'assets/images/v2/icons/decor_sunflower_bed.png',
+    'decor_window': 'assets/images/v2/icons/decor_window.png',
+    'decor_starry_wall': 'assets/images/v2/icons/decor_starry_wall.png',
+  };
+
+  static String? v2ItemIconAsset(String itemId) => v2ItemIcons[itemId];
+
   static Color breedCoatColor(String breed) {
     switch (breed) {
       case 'calico':
