@@ -9,7 +9,7 @@ import '../theme/app_theme.dart';
 
 /// 莫比乌斯清线 × Risograph 海报质感的通用小组件：
 /// 硬边墨线描边、硬投影、纸纹颗粒、手绘感图标。
-enum RisoGlyphKind { hourglass, bowl, sun, moon, coin, paw, link, fish }
+enum RisoGlyphKind { hourglass, bowl, sun, moon, coin, paw, link, fish, play, stop, info, sound }
 
 class RisoGlyph extends StatelessWidget {
   const RisoGlyph(this.kind, {super.key, this.size = 22, this.color = AppTheme.risoInk});
@@ -131,6 +131,32 @@ class _RisoGlyphPainter extends CustomPainter {
         ]) {
           canvas.drawOval(Rect.fromCenter(center: c, width: w * 0.16, height: h * 0.19), fill);
         }
+      case RisoGlyphKind.play:
+        final triangle = Path()
+          ..moveTo(w * 0.32, h * 0.2)
+          ..lineTo(w * 0.78, h * 0.5)
+          ..lineTo(w * 0.32, h * 0.8)
+          ..close();
+        canvas.drawPath(triangle, fill);
+      case RisoGlyphKind.stop:
+        final box = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(w * 0.5, h * 0.5), width: w * 0.46, height: h * 0.46), Radius.circular(w * 0.06));
+        canvas.drawRRect(box, fill);
+      case RisoGlyphKind.info:
+        canvas.drawCircle(Offset(w * 0.5, h * 0.5), w * 0.38, stroke);
+        canvas.drawCircle(Offset(w * 0.5, h * 0.3), w * 0.055, fill);
+        canvas.drawLine(Offset(w * 0.5, h * 0.44), Offset(w * 0.5, h * 0.72), stroke);
+      case RisoGlyphKind.sound:
+        final speaker = Path()
+          ..moveTo(w * 0.14, h * 0.38)
+          ..lineTo(w * 0.32, h * 0.38)
+          ..lineTo(w * 0.52, h * 0.22)
+          ..lineTo(w * 0.52, h * 0.78)
+          ..lineTo(w * 0.32, h * 0.62)
+          ..lineTo(w * 0.14, h * 0.62)
+          ..close();
+        canvas.drawPath(speaker, stroke);
+        canvas.drawArc(Rect.fromCircle(center: Offset(w * 0.52, h * 0.5), radius: w * 0.16), -0.9, 1.8, false, stroke);
+        canvas.drawArc(Rect.fromCircle(center: Offset(w * 0.52, h * 0.5), radius: w * 0.3), -0.9, 1.8, false, stroke);
       case RisoGlyphKind.link:
         final rectA = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(w * 0.38, h * 0.5), width: w * 0.44, height: h * 0.26), Radius.circular(w * 0.13));
         final rectB = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(w * 0.62, h * 0.5), width: w * 0.44, height: h * 0.26), Radius.circular(w * 0.13));
