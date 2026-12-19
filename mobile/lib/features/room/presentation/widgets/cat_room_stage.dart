@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -6,7 +7,11 @@ import 'package:flutter/material.dart';
 import '../../../../core/assets/asset_manifest.dart';
 import '../../../../core/models/app_models.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/paper_ui.dart';
 
+/// 满屏 2.5D 小屋舞台（改版 v2）：
+/// 一张 1152×2048 的手绘场景板铺满屏幕，猫咪用透明母版按猫窝锚点叠上去，
+/// 再用墨线纸片 UI 与纸纹颗粒压住画面，保持低文字密度与沉浸感。
 class CatRoomStage extends StatefulWidget {
   const CatRoomStage({
     super.key,
@@ -35,306 +40,224 @@ class CatRoomStage extends StatefulWidget {
   State<CatRoomStage> createState() => _CatRoomStageState();
 }
 
-class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderStateMixin {
+class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMixin {
   late final AnimationController _breathCtrl;
+  late final AnimationController _petCtrl;
+  Offset? _pressAt;
 
   @override
   void initState() {
     super.initState();
-    _breathCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 2200))..repeat(reverse: true);
+    _breathCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 3600))..repeat(reverse: true);
+    _petCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
   }
 
   @override
   void dispose() {
     _breathCtrl.dispose();
+    _petCtrl.dispose();
     super.dispose();
+  }
+
+  void _handlePetTap() {
+    _petCtrl.forward(from: 0);
+    widget.onTapCat();
   }
 
   @override
   Widget build(BuildContext context) {
     final isNight = widget.lightingMode == RoomLightingMode.night;
-    final catAsset = AssetManifest.catSpriteAsset(widget.cat.breed, widget.actionState);
-    final starryWallAsset = AssetManifest.decorSlots['decor_starry_wall']?.imageAsset;
-    final sunflowerBedAsset = AssetManifest.decorSlots['decor_sunflower_bed']?.imageAsset;
-    final featherToyAsset = AssetManifest.decorSlots['toy_feather']?.imageAsset;
-    final stageScale = 0.86 + (widget.cat.stage - 1) * 0.06;
+    final catAsset = AssetManifest.v2CatAsset(widget.cat.breed, study: false);
+    final stageScale = 1.0 + (widget.cat.stage - 1) * 0.035;
 
-    return AspectRatio(
-      aspectRatio: 1,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final w = constraints.maxWidth;
-          final isHungryBox = widget.actionState == CatActionState.hungryBox;
-          final catSize = (isHungryBox ? w * 0.25 : w * 0.29) * stageScale;
-
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              Positioned.fill(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 350),
-                  child: Image.asset(
-                    AssetManifest.roomBackgroundAsset(widget.lightingMode),
-                    key: ValueKey(widget.lightingMode),
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => CustomPaint(
-                      size: Size.infinite,
-                      painter: _IsometricGouacheRoomPainter(
-                        isNight: isNight,
-                        showStarryWall: widget.showStarryWall,
-                        isEmptyBowl: widget.cat.satiety <= 20,
-                      ),
-                    ),
-                  ),
-                ),
+    final scene = SizedBox(
+      width: 1152,
+      height: 2048,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Image.asset(
+              AssetManifest.v2HomeBackground,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
+              errorBuilder: (_, __, ___) => const ColoredBox(color: AppTheme.risoPaper),
+            ),
+          ),
+          if (widget.showSunflowerBed)
+            Positioned(
+              left: 96,
+              top: 1272,
+              width: 632,
+              height: 632,
+              child: Image.asset(AssetManifest.v2ItemIcons['decor_sunflower_bed']!, fit: BoxFit.contain),
+            ),
+          if (widget.showStarryWall)
+            Positioned(
+              left: 838,
+              top: 562,
+              width: 244,
+              height: 244,
+              child: Image.asset(AssetManifest.v2ItemIcons['decor_starry_wall']!, fit: BoxFit.contain),
+            ),
+          if (widget.showFeatherToy)
+            Positioned(
+              left: 858,
+              top: 1452,
+              width: 218,
+              height: 218,
+              child: Transform.rotate(angle: -0.25, child: Image.asset(AssetManifest.v2ItemIcons['toy_feather']!, fit: BoxFit.contain)),
+            ),
+          // 猫身与地毯的接触阴影（硬边平涂影，压住贴纸感）
+          Positioned(
+            left: 176,
+            top: 1500,
+            width: 520,
+            height: 132,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppTheme.risoInk.withValues(alpha: 0.13),
+                borderRadius: BorderRadius.all(Radius.elliptical(260, 66)),
               ),
-              if (widget.showStarryWall && starryWallAsset != null)
-                Positioned(
-                  right: w * 0.22,
-                  top: w * 0.27,
-                  child: Image.asset(
-                    starryWallAsset,
-                    width: w * 0.16,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                  ),
-                ),
-              if (widget.showSunflowerBed && sunflowerBedAsset != null)
-                Positioned(
-                  left: w * 0.14,
-                  bottom: w * 0.17,
-                  child: Image.asset(
-                    sunflowerBedAsset,
-                    width: w * 0.24,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                  ),
-                ),
-              if (widget.showFeatherToy && featherToyAsset != null)
-                Positioned(
-                  right: w * 0.20,
-                  bottom: w * 0.20,
-                  child: Image.asset(
-                    featherToyAsset,
-                    width: w * 0.17,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                  ),
-                ),
-              Positioned(
-                left: isHungryBox ? w * 0.59 : w * 0.28,
-                top: isHungryBox ? w * 0.44 : w * 0.47,
-                child: GestureDetector(
-                  onTap: widget.onTapCat,
-                  child: AnimatedBuilder(
-                    animation: _breathCtrl,
-                    builder: (context, child) {
-                      final scaleY = 1.0 + 0.03 * math.sin(_breathCtrl.value * math.pi);
-                      return Transform.scale(scaleY: scaleY, child: child);
-                    },
-                    child: catAsset != null
-                        ? Image.asset(
-                            catAsset,
-                            width: catSize,
-                            height: catSize,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => _PlaceholderGouacheCat(
-                              breed: widget.cat.breed,
-                              actionState: widget.actionState,
-                              stage: widget.cat.stage,
-                            ),
-                          )
-                        : _PlaceholderGouacheCat(
-                            breed: widget.cat.breed,
-                            actionState: widget.actionState,
-                            stage: widget.cat.stage,
-                          ),
-                  ),
-                ),
-              ),
-              Positioned(
-                bottom: w * 0.09,
-                right: w * 0.12,
-                child: GestureDetector(
-                  onTap: widget.onTapBowl,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppTheme.creamPaper.withValues(alpha: 0.92),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppTheme.warmPencilLine.withValues(alpha: 0.4)),
+            ),
+          ),
+          // 猫咪本体：猫窝锚点（窝心约在画面 38%, 75.5%）
+          Positioned(
+            left: 96,
+            top: 1020,
+            width: 620,
+            height: 620,
+            child: Transform.scale(
+              scale: stageScale,
+              alignment: Alignment.bottomCenter,
+              child: AnimatedBuilder(
+                animation: Listenable.merge([_breathCtrl, _petCtrl]),
+                builder: (context, child) {
+                  final breath = 1 + 0.012 * math.sin(_breathCtrl.value * math.pi);
+                  final t = _petCtrl.value;
+                  final active = _petCtrl.isAnimating;
+                  final bounce = active ? 1 + 0.055 * math.sin(math.pi * t) * (1 - 0.35 * t) : 1.0;
+                  final tilt = active ? 0.022 * math.sin(2 * math.pi * t) : 0.0;
+                  return Transform.rotate(
+                    angle: tilt,
+                    child: Transform.scale(
+                      scale: breath * bounce,
+                      alignment: Alignment.bottomCenter,
+                      child: child,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.edit_note_rounded, size: 15, color: AppTheme.cocoaText),
-                        const SizedBox(width: 4),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 135),
-                          child: Text(widget.latestNote, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppTheme.cocoaText)),
+                  );
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) => setState(() => _pressAt = d.localPosition),
+                  onTapUp: (_) => _handlePetTap(),
+                  onTapCancel: () => setState(() => _pressAt = null),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(catAsset, fit: BoxFit.contain, filterQuality: FilterQuality.high),
+                      IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _petCtrl,
+                          builder: (context, _) {
+                            if (!_petCtrl.isAnimating) return const SizedBox.shrink();
+                            return CustomPaint(painter: _PetMarksPainter(_petCtrl.value, _pressAt ?? const Offset(360, 240)));
+                          },
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              if (isHungryBox)
-                Positioned(
-                  top: w * 0.34,
-                  right: w * 0.14,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: AppTheme.creamPaper,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppTheme.warmPencilLine.withValues(alpha: 0.5)),
-                    ),
-                    child: const Text('🐟 饿肚肚了', style: TextStyle(fontSize: 11)),
+            ),
+          ),
+          // 食盆热区（画面下方偏左的白色瓷碗）
+          Positioned(
+            left: 250,
+            top: 1700,
+            width: 430,
+            height: 290,
+            child: Semantics(
+              button: true,
+              label: '喂食',
+              child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: widget.onTapBowl),
+            ),
+          ),
+          if (widget.latestNote.trim().isNotEmpty)
+            Positioned(
+              left: 520,
+              top: 890,
+              width: 300,
+              child: Transform.rotate(
+                angle: 0.025,
+                child: InkPanel(
+                  padding: const EdgeInsets.fromLTRB(22, 18, 22, 20),
+                  radius: 16,
+                  child: Text(
+                    widget.latestNote,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontFamily: 'MeowSans', fontSize: 34, height: 1.25, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
                   ),
                 ),
-            ],
-          );
-        },
+              ),
+            ),
+          const Positioned.fill(child: PaperGrain(opacity: 0.42)),
+        ],
+      ),
+    );
+
+    final tinted = isNight
+        ? ColorFiltered(
+            colorFilter: const ColorFilter.matrix([
+              0.66, 0, 0, 0, 14,
+              0, 0.62, 0, 0, 16,
+              0, 0, 0.72, 0, 36,
+              0, 0, 0, 1, 0,
+            ]),
+            child: scene,
+          )
+        : scene;
+
+    return ClipRect(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        child: tinted,
       ),
     );
   }
 }
 
-class _PlaceholderGouacheCat extends StatelessWidget {
-  const _PlaceholderGouacheCat({required this.breed, required this.actionState, required this.stage});
-  final String breed;
-  final CatActionState actionState;
-  final int stage;
-
-  @override
-  Widget build(BuildContext context) {
-    final scale = 0.85 + (stage - 1) * 0.08;
-    return Transform.scale(
-      scale: scale,
-      child: CustomPaint(
-        size: const Size(98, 86),
-        painter: _CatVectorPainter(coatColor: AssetManifest.breedCoatColor(breed), isHiding: actionState == CatActionState.hungryBox, isHappy: actionState == CatActionState.happyPet),
-      ),
-    );
-  }
-}
-
-class _CatVectorPainter extends CustomPainter {
-  _CatVectorPainter({required this.coatColor, required this.isHiding, required this.isHappy});
-  final Color coatColor;
-  final bool isHiding;
-  final bool isHappy;
+class _PetMarksPainter extends CustomPainter {
+  _PetMarksPainter(this.t, this.origin);
+  final double t;
+  final Offset origin;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final fill = Paint()..color = coatColor;
-    final line = Paint()..color = AppTheme.warmPencilLine.withValues(alpha: 0.65)..style = PaintingStyle.stroke..strokeWidth = 2.0..strokeCap = StrokeCap.round;
-    if (!isHiding) {
-      final body = RRect.fromRectAndRadius(const Rect.fromLTWH(16, 40, 66, 36), const Radius.circular(18));
-      canvas.drawRRect(body, fill);
-      canvas.drawRRect(body, line);
+    final opacity = (1 - t).clamp(0.0, 1.0);
+    final paint = Paint()
+      ..color = AppTheme.risoTerracottaDeep.withValues(alpha: opacity)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round;
+    final center = Offset(origin.dx.clamp(60.0, size.width - 60), origin.dy.clamp(60.0, size.height - 60));
+    final radius = 26 + 42 * t;
+    for (var i = 0; i < 3; i++) {
+      final a0 = -math.pi * 0.85 + i * 0.5;
+      final a1 = a0 + 0.32;
+      final refract = Path()..arcTo(Rect.fromCircle(center: center, radius: radius + i * 14), a0, a1 - a0, false);
+      canvas.drawPath(refract, paint);
     }
-    final headCenter = Offset(size.width * 0.48, isHiding ? 46 : 36);
-    canvas.drawOval(Rect.fromCenter(center: headCenter, width: 48, height: 38), fill);
-    canvas.drawOval(Rect.fromCenter(center: headCenter, width: 48, height: 38), line);
-    final leftEar = Path()..moveTo(headCenter.dx - 19, headCenter.dy - 10)..quadraticBezierTo(headCenter.dx - 20, headCenter.dy - 26, headCenter.dx - 7, headCenter.dy - 17)..close();
-    final rightEar = Path()..moveTo(headCenter.dx + 19, headCenter.dy - 10)..quadraticBezierTo(headCenter.dx + 20, headCenter.dy - 26, headCenter.dx + 7, headCenter.dy - 17)..close();
-    canvas.drawPath(leftEar, fill);
-    canvas.drawPath(rightEar, fill);
-    canvas.drawPath(leftEar, line);
-    canvas.drawPath(rightEar, line);
-    if (!isHiding) {
-      final collar = Paint()..color = AppTheme.dustyPeach..strokeWidth = 3.5..strokeCap = StrokeCap.round;
-      canvas.drawLine(Offset(headCenter.dx - 13, headCenter.dy + 16), Offset(headCenter.dx + 13, headCenter.dy + 16), collar);
-    }
-    final eyePaint = Paint()..color = AppTheme.cocoaText..style = isHappy ? PaintingStyle.stroke : PaintingStyle.fill..strokeWidth = 2.0..strokeCap = StrokeCap.round;
-    if (isHappy) {
-      canvas.drawArc(Rect.fromCenter(center: Offset(headCenter.dx - 10, headCenter.dy - 1), width: 8, height: 6), math.pi, math.pi, false, eyePaint);
-      canvas.drawArc(Rect.fromCenter(center: Offset(headCenter.dx + 10, headCenter.dy - 1), width: 8, height: 6), math.pi, math.pi, false, eyePaint);
-    } else {
-      canvas.drawCircle(Offset(headCenter.dx - 10, headCenter.dy - 1), 2.8, eyePaint);
-      canvas.drawCircle(Offset(headCenter.dx + 10, headCenter.dy - 1), 2.8, eyePaint);
-    }
-    final blush = Paint()..color = AppTheme.dustyPeach.withValues(alpha: 0.55);
-    canvas.drawOval(Rect.fromCenter(center: Offset(headCenter.dx - 15, headCenter.dy + 5), width: 7, height: 4), blush);
-    canvas.drawOval(Rect.fromCenter(center: Offset(headCenter.dx + 15, headCenter.dy + 5), width: 7, height: 4), blush);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CatVectorPainter oldDelegate) => oldDelegate.coatColor != coatColor || oldDelegate.isHiding != isHiding || oldDelegate.isHappy != isHappy;
-}
-
-class _IsometricGouacheRoomPainter extends CustomPainter {
-  _IsometricGouacheRoomPainter({required this.isNight, required this.showStarryWall, required this.isEmptyBowl});
-  final bool isNight;
-  final bool showStarryWall;
-  final bool isEmptyBowl;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height * 0.56;
-    final dx = size.width * 0.37;
-    final dy = size.height * 0.19;
-    final top = Offset(cx, cy - dy);
-    final left = Offset(cx - dx, cy);
-    final bottom = Offset(cx, cy + dy);
-    final right = Offset(cx + dx, cy);
-    final wallH = size.height * 0.33;
-
-    final shadowPath = Path()..moveTo(bottom.dx, bottom.dy + 12)..lineTo(right.dx + 14, right.dy + 22)..lineTo(right.dx - 24, right.dy + 40)..lineTo(bottom.dx - 16, bottom.dy + 26)..close();
-    canvas.drawPath(shadowPath, Paint()..color = AppTheme.lavenderShadow.withValues(alpha: 0.72));
-
-    final wallColor = isNight ? const Color(0xFFE3DFEA) : AppTheme.linenWall;
-    final leftWall = Path()..moveTo(left.dx, left.dy)..lineTo(top.dx, top.dy)..lineTo(top.dx, top.dy - wallH)..lineTo(left.dx, left.dy - wallH)..close();
-    final rightWall = Path()..moveTo(top.dx, top.dy)..lineTo(right.dx, right.dy)..lineTo(right.dx, right.dy - wallH)..lineTo(top.dx, top.dy - wallH)..close();
-    canvas.drawPath(leftWall, Paint()..color = wallColor);
-    canvas.drawPath(rightWall, Paint()..color = wallColor.withValues(alpha: 0.95));
-
-    final winCenter = Offset(cx - dx * 0.52, cy - dy * 0.5 - wallH * 0.48);
-    final winRect = RRect.fromRectAndRadius(Rect.fromCenter(center: winCenter, width: 52, height: 64), const Radius.circular(12));
-    canvas.drawRRect(winRect, Paint()..color = isNight ? AppTheme.nightSkyBlue : const Color(0xFFFFF3DC));
-    canvas.drawRRect(winRect, Paint()..color = AppTheme.toastedOak..style = PaintingStyle.stroke..strokeWidth = 3);
-
-    if (showStarryWall || isNight) {
-      final starPaint = Paint()..color = AppTheme.honeyGold.withValues(alpha: 0.7);
-      for (final offset in [Offset(cx + 44, cy - wallH * 0.72), Offset(cx + 82, cy - wallH * 0.55), Offset(cx + 66, cy - wallH * 0.35)]) {
-        canvas.drawCircle(offset, 2.4, starPaint);
-      }
-    }
-
-    final floorPath = Path()..moveTo(top.dx, top.dy)..lineTo(right.dx, right.dy)..lineTo(bottom.dx, bottom.dy)..lineTo(left.dx, left.dy)..close();
-    canvas.drawPath(floorPath, Paint()..color = AppTheme.lightOak);
-    final edgePaint = Paint()..color = AppTheme.warmPencilLine.withValues(alpha: 0.45)..style = PaintingStyle.stroke..strokeWidth = 1.6;
-    canvas.drawPath(floorPath, edgePaint);
-
-    final cushionRect = Rect.fromCenter(center: Offset(cx - 12, cy + 12), width: 96, height: 50);
-    canvas.drawOval(cushionRect, Paint()..color = AppTheme.dustyPeach.withValues(alpha: 0.85));
-    canvas.drawOval(cushionRect.deflate(14), Paint()..color = AppTheme.creamPaper.withValues(alpha: 0.55));
-
-    final boxRect = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(cx + dx * 0.52, cy + 6), width: 46, height: 34), const Radius.circular(8));
-    canvas.drawRRect(boxRect, Paint()..color = const Color(0xFFD8B894));
-    canvas.drawRRect(boxRect, edgePaint);
-
-    final tableTop = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(cx + 22, cy - 34), width: 44, height: 22), const Radius.circular(6));
-    canvas.drawRRect(tableTop, Paint()..color = AppTheme.toastedOak);
-
-    if (isNight) {
-      canvas.drawCircle(Offset(cx + 32, cy - 52), 28, Paint()..color = AppTheme.honeyGold.withValues(alpha: 0.24));
-      canvas.drawCircle(Offset(cx + 32, cy - 52), 10, Paint()..color = AppTheme.honeyGold);
-    } else {
-      final beam = Path()..moveTo(winCenter.dx - 16, winCenter.dy + 20)..lineTo(winCenter.dx + 22, winCenter.dy + 20)..lineTo(cx + 12, cy + 36)..lineTo(cx - 46, cy + 28)..close();
-      canvas.drawPath(beam, Paint()..color = Colors.white.withValues(alpha: 0.18));
-    }
-
-    final bowlRect = Rect.fromCenter(center: Offset(cx + 28, cy + 48), width: 34, height: 18);
-    canvas.drawOval(bowlRect, Paint()..color = AppTheme.creamPaper);
-    canvas.drawOval(bowlRect, edgePaint);
-    if (!isEmptyBowl) {
-      canvas.drawOval(bowlRect.deflate(6), Paint()..color = const Color(0xFFA77A57));
+    final pawPaint = Paint()..color = AppTheme.risoInk.withValues(alpha: opacity * 0.85);
+    final pawCenter = Offset(center.dx + 78 * t, center.dy - 96 * t);
+    canvas.drawCircle(pawCenter, 10, pawPaint);
+    for (final d in [const Offset(-15, -13), const Offset(0, -20), const Offset(15, -13)]) {
+      canvas.drawCircle(pawCenter + d, 5.5, pawPaint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _IsometricGouacheRoomPainter oldDelegate) => oldDelegate.isNight != isNight || oldDelegate.showStarryWall != showStarryWall || oldDelegate.isEmptyBowl != isEmptyBowl;
+  bool shouldRepaint(covariant _PetMarksPainter oldDelegate) => oldDelegate.t != t || oldDelegate.origin != origin;
 }

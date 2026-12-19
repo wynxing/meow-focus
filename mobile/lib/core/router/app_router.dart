@@ -8,6 +8,8 @@ import '../../features/couple/presentation/couple_screen.dart';
 import '../../features/focus/presentation/focus_screen.dart';
 import '../../features/room/presentation/room_screen.dart';
 import '../../features/shop/presentation/shop_screen.dart';
+import '../theme/app_theme.dart';
+import '../widgets/paper_ui.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/room',
@@ -45,16 +47,63 @@ class _HomeShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppTheme.risoPaper,
       body: navigationShell,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: navigationShell.goBranch,
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_rounded), label: '小屋'),
-          NavigationDestination(icon: Icon(Icons.timer_rounded), label: '专注'),
-          NavigationDestination(icon: Icon(Icons.storefront_rounded), label: '商店'),
-          NavigationDestination(icon: Icon(Icons.favorite_rounded), label: '我们'),
-        ],
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppTheme.risoPaper,
+          border: Border(top: BorderSide(color: AppTheme.risoInk, width: 1.6)),
+        ),
+        child: Theme(
+          data: Theme.of(context).copyWith(
+            navigationBarTheme: NavigationBarThemeData(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+              height: 62,
+              indicatorColor: AppTheme.risoTerracotta,
+              indicatorShape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: AppTheme.risoInk, width: 1.4),
+              ),
+              labelTextStyle: WidgetStateProperty.resolveWith(
+                (states) => TextStyle(
+                  fontFamily: 'MeowSans',
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: states.contains(WidgetState.selected) ? AppTheme.risoTerracottaDeep : AppTheme.risoInk,
+                ),
+              ),
+            ),
+          ),
+          child: NavigationBar(
+            selectedIndex: navigationShell.currentIndex,
+            onDestinationSelected: navigationShell.goBranch,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            destinations: const [
+              NavigationDestination(
+                icon: RisoGlyph(RisoGlyphKind.home, size: 22),
+                selectedIcon: RisoGlyph(RisoGlyphKind.home, size: 22, color: AppTheme.risoPaper),
+                label: '小屋',
+              ),
+              NavigationDestination(
+                icon: RisoGlyph(RisoGlyphKind.timer, size: 22),
+                selectedIcon: RisoGlyph(RisoGlyphKind.timer, size: 22, color: AppTheme.risoPaper),
+                label: '专注',
+              ),
+              NavigationDestination(
+                icon: RisoGlyph(RisoGlyphKind.shop, size: 22),
+                selectedIcon: RisoGlyph(RisoGlyphKind.shop, size: 22, color: AppTheme.risoPaper),
+                label: '商店',
+              ),
+              NavigationDestination(
+                icon: RisoGlyph(RisoGlyphKind.heart, size: 22),
+                selectedIcon: RisoGlyph(RisoGlyphKind.heart, size: 22, color: AppTheme.risoPaper),
+                label: '我们',
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

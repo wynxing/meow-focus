@@ -15,6 +15,15 @@ class AppTheme {
   static const Color lavenderShadow = Color(0xFFDCD9E3);
   static const Color nightSkyBlue = Color(0xFF8C9AB8);
 
+  // 莫比乌斯清线 × Risograph 海报改版色板（docs/ART_STYLE_GUIDE.md v2）
+  static const Color risoPaper = Color(0xFFF0E9D7);
+  static const Color risoInk = Color(0xFF27242A);
+  static const Color risoTerracotta = Color(0xFFC18F79);
+  static const Color risoPowderBlue = Color(0xFF88A9BF);
+  static const Color risoWarmGrey = Color(0xFFB9AE9F);
+  static const Color risoTerracottaDeep = Color(0xFFA9705A);
+  static const Color risoNightTint = Color(0xFF33405C);
+
   static ThemeData get warmTheme => ThemeData(
         useMaterial3: true,
         fontFamily: 'MeowSans',
