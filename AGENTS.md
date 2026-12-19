@@ -1,24 +1,37 @@
 # AGENTS.md
 
-本文件写给在本仓库里工作的 AI / 自动化代理与协作者。
+Guidance for coding agents working in this repository.
 
-## 最高优先级：代码事实与用户当前需求
+## Source of truth
 
-- **文档仅供参考，不是约束。** `README.md`、`docs/` 下的 PRD、美术 / UI / 架构规范、历史提交信息与代码注释都只描述某一时刻的认识，可能落后、互相矛盾或只是早期设想。
-- **分析、开发与验收以仓库当前代码的实际行为和用户本次提出的需求为准。** 两者与文档冲突时，以代码与用户需求为准；不要为了让实现“符合旧文档”而回退、保留过时设计或拒绝合理改动。
-- **不要凭文档或记忆臆造路径、接口、常量、资源名或测试结果。** 动手前读真实的源码、配置、`pubspec.yaml`、`.github/workflows/` 与测试；数值、路由、字段以本地定义或已核实的官方来源为准。
-- **文档落后属于待修项，不是开发约束。** 改动导致文档与实现不一致时，在同一个分支里顺手更新对应文档（`README.md` / `docs/*.md` / `CHANGELOG.md`），让文档追着代码走，而不是让代码迁就文档。
+- **Code and the current request win.** The live code, tests, configuration, and the user's current request are the source of truth. `README.md`, `docs/` (PRD, art/UI/architecture guides), `CHANGELOG.md`, commit messages, and code comments are reference material only; they can be outdated, incomplete, or contradictory.
+- If documentation conflicts with actual behavior or with the user's request, follow the code and the request. Do not revert, preserve, or defend outdated behavior just to stay consistent with old docs.
+- Documentation is expected to follow the implementation. When a change makes docs inaccurate, update the relevant docs in the same branch instead of letting docs constrain the implementation.
+- **Do not invent facts.** Before changing code or claims, inspect the real source, configuration, `pubspec.yaml`, `.github/workflows/`, and tests. Do not guess paths, endpoints, constants, asset names, or test results from docs or memory.
+- For version-specific APIs, confirm exact fields and values in local types, bundled docs, or official sources before coding.
 
-## 需求与实现
+## Implementation and verification
 
-- 用户当前需求优先于 PRD 里的旧条款、Roadmap 里的旧计划和历史界面。先满足眼下明确的诉求，再考虑与文档、历史设计保持一致。
-- 不确定的产品细节用可逆的默认方案推进并说明假设；只有不可逆、涉及删除他人数据、对外发送或付费的操作才停下来确认。
-- 实现要可运行、可验证：移动端改动跑 `flutter analyze` 与 `flutter test`（在 `mobile/`），服务端改动跑 `go test ./...`（在 `server/`）。没有跑过的测试、真机或云端构建结果，不要写成已验证。
+- Keep changes scoped to the task; preserve existing conventions and avoid drive-by refactors.
+- Prefer reversible defaults and make progress on clear requirements. Ask the user only before destructive or irreversible actions (deleting others' data, publishing, sending, paying) or when only the user knows the answer.
+- Mobile changes: run `flutter analyze` and `flutter test` in `mobile/`.
+- Server changes: run `go test ./...` in `server/`.
+- Never report unexecuted tests, device runs, or cloud builds as verified. State unchecked areas explicitly.
+- When changing UI or user-visible copy, keep the layout guards, copy guard, progressive-disclosure tests, and golden baselines in sync (`flutter test --update-goldens` when visuals change).
 
-## 项目速览（以当前 main 代码为准）
+## Repository layout and commands
 
-- `mobile/`：Flutter 客户端（Android 已验证；`android/`、`ios/` 原生壳不提交，构建前用 `flutter create . --platforms=android --org com.wynxing --project-name meow_focus` 生成，并执行 `dart run tool/patch_android_manifest.dart`）。
-- `server/`：Go 后端（`STORE_DRIVER=memory|postgres|auto`，PostgreSQL 迁移内嵌并在启动时自动执行）。
-- 当前界面是莫比乌斯清线 × Risograph 纸片风：优先复用 `mobile/lib/core/widgets/paper_ui.dart` 的组件与 `AppTheme.riso*` 色板；视觉大改前先与用户商量。
-- 常驻界面文案保持低文字密度与渐进式披露，单条中文文案 ≤ 24 字由 `mobile/test/copy_guard_test.dart` 守卫；改文案或布局后需更新 `mobile/test/goldens/ci/` 金图。
-- 发版：在 `main` 上升 `mobile/pubspec.yaml` 的 `version` 后打 `v*` 标签，由 `.github/workflows/release.yml` 生成 APK、Linux 服务端二进制与 SHA-256 并发布到 GitHub Releases；纯文档改动不需要打标签。
+- `mobile/`: Flutter client (Android is the verified target). Native shell directories (`android/`, `ios/`) are not committed. To build or run locally:
+  ```bash
+  cd mobile
+  flutter create . --platforms=android --org com.wynxing --project-name meow_focus
+  flutter pub get
+  dart run tool/patch_android_manifest.dart
+  flutter run
+  ```
+- `server/`: Go backend. `STORE_DRIVER=memory|postgres|auto` (`auto` uses PostgreSQL when `DATABASE_URL` is explicitly set, otherwise in-memory). Embedded migrations run automatically at startup in PostgreSQL mode.
+- `docs/`: product, architecture, UI, and art references plus current preview images (`docs/art/`). Treat them as background, not as a contract.
+- Current UI language: Moebius clean line × Risograph paper style. Reuse `mobile/lib/core/widgets/paper_ui.dart` and `AppTheme.riso*` colors. Discuss major visual changes with the user first.
+- Keep persistent UI copy low-density with progressive disclosure; `mobile/test/copy_guard_test.dart` enforces a 24-character limit per standing Chinese text item.
+- Release flow: bump `version` in `mobile/pubspec.yaml` on `main`, then push a `v*` tag. `.github/workflows/release.yml` builds the Android APK, the Linux server binary, and SHA-256 checksums, and publishes a GitHub Release. Docs-only changes do not need a release tag.
+- CI: `.github/workflows/ci.yml` runs `server-ci` (Go tests with PostgreSQL) and `mobile-ci` (`flutter analyze` + `flutter test`) on pull requests to `main` and pushes to `main`.
