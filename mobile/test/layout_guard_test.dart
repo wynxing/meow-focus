@@ -105,7 +105,8 @@ void main() {
     final viewport = Offset.zero & size;
     expect(find.text('喂食'), findsNothing, reason: 'no feed entry without a cat');
     expectTappableInside(tester, find.text('去领养或配对'), viewport, '去领养或配对');
-    expectTappableInside(tester, find.text('去领养'), viewport, '去领养');
+    expect(find.text('去领养'), findsNothing, reason: 'empty room keeps a single CTA');
+    expect(find.text('开始专注'), findsNothing, reason: 'bottom action bar hides until a cat is adopted');
   });
 
   testWidgets('focus timer and primary control are visible', (tester) async {

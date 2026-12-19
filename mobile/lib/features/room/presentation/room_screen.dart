@@ -126,7 +126,7 @@ class RoomScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
-                if (state.isOnline && !state.isPaired)
+                if (state.isOnline && !state.isPaired && state.inviteCode.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: _RoomBanner(
@@ -143,7 +143,7 @@ class RoomScreen extends ConsumerWidget {
                       text: state.cat.satiety <= 0 ? '${state.cat.name} 饿得躲进纸箱了' : '${state.cat.name} 肚子咕噜叫了',
                       actionLabel: '去喂食',
                       onAction: () => _openFeedSheet(context, ref),
-                      tint: AppTheme.risoTerracotta.withValues(alpha: 0.55),
+                      tint: const Color(0xFFF2D2C2),
                     ),
                   ),
                 if (state.showWelcomeGuide)
@@ -204,30 +204,31 @@ class RoomScreen extends ConsumerWidget {
                     ),
                   ),
                 if (state.hasAdoptedCat) const Spacer(),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: PaperButton(
-                        expand: true,
-                        label: '开始专注',
-                        onPressed: () => context.go('/focus'),
-                        icon: const RisoGlyph(RisoGlyphKind.hourglass, size: 20, color: AppTheme.risoPaper),
+                if (state.hasAdoptedCat)
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: PaperButton(
+                          expand: true,
+                          label: '开始专注',
+                          onPressed: () => context.go('/focus'),
+                          icon: const RisoGlyph(RisoGlyphKind.hourglass, size: 20, color: AppTheme.risoPaper),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: PaperButton(
-                        expand: true,
-                        primary: false,
-                        label: state.hasAdoptedCat ? '喂食' : '去领养',
-                        onPressed: state.hasAdoptedCat ? () => _openFeedSheet(context, ref) : () => context.go('/pairing'),
-                        icon: RisoGlyph(state.hasAdoptedCat ? RisoGlyphKind.bowl : RisoGlyphKind.link, size: 20),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: PaperButton(
+                          expand: true,
+                          primary: false,
+                          label: '喂食',
+                          onPressed: () => _openFeedSheet(context, ref),
+                          icon: const RisoGlyph(RisoGlyphKind.bowl, size: 20),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -370,9 +371,9 @@ class _EmptyRoomBackdrop extends StatelessWidget {
         child: lightingMode == RoomLightingMode.night
             ? ColorFiltered(
                 colorFilter: const ColorFilter.matrix([
-                  0.55, 0, 0, 0, 16,
-                  0, 0.60, 0, 0, 22,
-                  0, 0, 0.78, 0, 48,
+                  0.66, 0, 0, 0, 14,
+                  0, 0.62, 0, 0, 16,
+                  0, 0, 0.72, 0, 36,
                   0, 0, 0, 1, 0,
                 ]),
                 child: scene,
@@ -455,11 +456,16 @@ class _RoomBanner extends StatelessWidget {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onAction,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppTheme.risoPaper,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.risoInk, width: 1.2),
+              ),
               child: Text(
                 actionLabel,
-                style: const TextStyle(fontFamily: 'MeowSans', fontSize: 11.5, fontWeight: FontWeight.w700, color: AppTheme.risoTerracottaDeep, decoration: TextDecoration.underline),
+                style: const TextStyle(fontFamily: 'MeowSans', fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
               ),
             ),
           ),

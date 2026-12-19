@@ -477,7 +477,7 @@ void main() {
     expect(find.byType(CatRoomStage), findsNothing);
     expect(find.text('喂食'), findsNothing);
     expect(find.text('去领养或配对'), findsOneWidget);
-    expect(find.text('去领养'), findsOneWidget);
+    expect(find.text('开始专注'), findsNothing, reason: 'empty room keeps a single CTA instead of duplicate bottom actions');
   });
 
   test('ApiClient maps backend errors to friendly Chinese messages', () {
