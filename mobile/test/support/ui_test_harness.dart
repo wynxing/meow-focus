@@ -55,6 +55,8 @@ const goldenRoomAssets = <String>[
   'assets/images/room/toy_feather.png',
   // 改版 v2：满屏场景板、透明猫咪母版、商店图标、纸纹颗粒
   'assets/images/v2/grain_tile.png',
+  'assets/images/v2/decor_sunflower_bed_back.png',
+  'assets/images/v2/decor_sunflower_bed_front.png',
   'assets/images/v2/home_bg_day.jpg',
   'assets/images/v2/study_bg_night.jpg',
   'assets/images/v2/cats/cat_orange_home.png',
