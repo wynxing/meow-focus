@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -6,11 +8,33 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meow_focus/core/assets/asset_manifest.dart';
 import 'package:meow_focus/core/models/app_models.dart';
+import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
+import 'package:meow_focus/core/storage/session_storage.dart';
 import 'package:meow_focus/features/room/presentation/room_screen.dart';
 import 'package:meow_focus/features/room/presentation/widgets/cat_room_stage.dart';
 
 import 'support/ui_test_harness.dart';
+
+class _SlowPetApiClient extends ApiClient {
+  _SlowPetApiClient(this.handler);
+
+  final Future<Map<String, dynamic>> Function() handler;
+  int calls = 0;
+
+  @override
+  Future<Map<String, dynamic>> petCat() {
+    calls++;
+    return handler();
+  }
+}
+
+class _OnlineSeededController extends AppController {
+  _OnlineSeededController(AppViewState seeded, ApiClient client)
+      : super(apiClient: client, storage: InMemorySessionStorage()) {
+    state = seeded;
+  }
+}
 
 void main() {
   setUpAll(loadMeowFonts);
@@ -73,25 +97,71 @@ void main() {
     expect(dragLeft.dx, lessThan(-0.02));
   });
 
-  test('CatHeadDeformField never folds grid triangles at extreme press and drag', () {
+  test('CatHeadDeformField never folds grid triangles at extreme press, rebound overshoot, and drag', () {
     const grid = 18;
-    for (final drag in const [Offset(1, 1), Offset(1, -1), Offset(-1, 1), Offset(-1, -1)]) {
-      final pts = List.generate(grid + 1, (r) {
-        final v = r / grid;
-        return List.generate(grid + 1, (c) {
-          final u = c / grid;
-          final disp = CatHeadDeformField.computeDisplacement(Offset(u, v), press: 1.0, drag: drag, touchUv: const Offset(0.335, 0.16));
-          return Offset(u + disp.dx, v + disp.dy);
+    for (final press in const [1.0, -0.22, -0.25]) {
+      for (final drag in const [Offset(1, 1), Offset(1, -1), Offset(-1, 1), Offset(-1, -1)]) {
+        final pts = List.generate(grid + 1, (r) {
+          final v = r / grid;
+          return List.generate(grid + 1, (c) {
+            final u = c / grid;
+            final disp = CatHeadDeformField.computeDisplacement(Offset(u, v), press: press, drag: drag, touchUv: const Offset(0.335, 0.16));
+            return Offset(u + disp.dx, v + disp.dy);
+          });
         });
-      });
 
-      for (var r = 0; r < grid; r++) {
-        for (var c = 0; c < grid; c++) {
-          expect(pts[r][c + 1].dx, greaterThan(pts[r][c].dx), reason: 'horizontal inversion at ($r,$c) drag=$drag');
-          expect(pts[r + 1][c].dy, greaterThan(pts[r][c].dy), reason: 'vertical inversion at ($r,$c) drag=$drag');
+        for (var r = 0; r < grid; r++) {
+          for (var c = 0; c < grid; c++) {
+            expect(pts[r][c + 1].dx, greaterThan(pts[r][c].dx), reason: 'horizontal inversion at ($r,$c) press=$press drag=$drag');
+            expect(pts[r + 1][c].dy, greaterThan(pts[r][c].dy), reason: 'vertical inversion at ($r,$c) press=$press drag=$drag');
+          }
         }
       }
     }
+
+    final rebound = CatHeadDeformField.computeDisplacement(const Offset(0.335, 0.16), press: -0.22, drag: Offset.zero, touchUv: const Offset(0.335, 0.16));
+    expect(rebound.dy, lessThan(0), reason: 'elastic rebound overshoot should spring slightly upward past rest');
+  });
+
+  test('AppController.petCat guards concurrent online requests while in-flight', () async {
+    final first = Completer<Map<String, dynamic>>();
+    final second = Completer<Map<String, dynamic>>();
+    var callIdx = 0;
+    final client = _SlowPetApiClient(() {
+      callIdx++;
+      return callIdx == 1 ? first.future : second.future;
+    });
+    final controller = _OnlineSeededController(roomPairedDay().copyWith(isOnline: true), client);
+
+    final f1 = controller.petCat();
+    final f2 = controller.petCat();
+    expect(client.calls, 1, reason: 'second call during in-flight request must be suppressed');
+    expect(await f2, isEmpty);
+
+    final cat = roomPairedDay().cat;
+    first.complete({
+      'mood_added': 3,
+      'cat': {
+        'id': cat.id,
+        'name': cat.name,
+        'breed': cat.breed,
+        'stage': cat.stage,
+        'level': cat.level,
+        'exp': cat.exp,
+        'next_level_exp': cat.nextLevelExp,
+        'satiety': cat.satiety,
+        'mood': 95,
+        'visual_status': cat.visualStatus,
+      },
+    });
+    expect(await f1, '摸摸头成功，心情 +3');
+    expect(controller.state.cat.mood, 95);
+
+    final f3 = controller.petCat();
+    expect(client.calls, 2, reason: 'request must be allowed again after previous completes');
+    second.complete({'mood_added': 0});
+    expect(await f3, '今天已经摸过3次啦，猫猫舒服得直呼噜');
+    controller.dispose();
   });
 
   testWidgets('CatRoomStage stacks bed back, shadow, cat, and bed front in exact order', (tester) async {

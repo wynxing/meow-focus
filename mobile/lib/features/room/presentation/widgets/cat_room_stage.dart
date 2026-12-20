@@ -165,10 +165,10 @@ class CatHeadDeformField {
     required Offset drag,
     required Offset touchUv,
   }) {
-    final clampedPress = press.clamp(0.0, 1.0);
+    final clampedPress = press.clamp(-0.25, 1.0);
     final dxDrag = drag.dx.clamp(-1.0, 1.0);
     final dyDrag = drag.dy.clamp(-1.0, 1.0);
-    if (clampedPress <= 0.0001 && dxDrag.abs() <= 0.0001 && dyDrag.abs() <= 0.0001) {
+    if (clampedPress.abs() <= 0.0001 && dxDrag.abs() <= 0.0001 && dyDrag.abs() <= 0.0001) {
       return Offset.zero;
     }
 
@@ -241,8 +241,10 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
   Offset _releaseStartDrag = Offset.zero;
   bool _isHolding = false;
 
-  // Cached decoded cat ui.Image for Canvas.drawVertices mesh deformation.
+  // Cached decoded cat ui.Image and static mesh shader/texCoords for Canvas.drawVertices.
   ui.Image? _catImage;
+  ui.ImageShader? _catShader;
+  Float32List? _catTexCoords;
   ImageStream? _catImageStream;
   ImageStreamListener? _catImageListener;
   String? _loadedAsset;
@@ -255,23 +257,35 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
     _releaseCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 460));
     _marksCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
 
-    _releaseCtrl.addListener(() {
-      if (_isHolding) return;
-      final elastic = Curves.elasticOut.transform(_releaseCtrl.value);
-      final remaining = (1.0 - elastic).clamp(-0.28, 1.0);
-      setState(() {
-        _dragCurrent = _releaseStartDrag * remaining;
-      });
-    });
     _releaseCtrl.addStatusListener((status) {
       if (status == AnimationStatus.completed && !_isHolding && mounted) {
-        setState(() {
-          _releaseStartPress = 0.0;
-          _releaseStartDrag = Offset.zero;
-          _dragCurrent = Offset.zero;
-        });
+        _releaseStartPress = 0.0;
+        _releaseStartDrag = Offset.zero;
+        _dragCurrent = Offset.zero;
       }
     });
+  }
+
+  void _updateCachedCatImage(ui.Image? image) {
+    if (identical(_catImage, image)) return;
+    _catShader?.dispose();
+    _catImage = image;
+    if (image == null) {
+      _catShader = null;
+      _catTexCoords = null;
+      return;
+    }
+    _catShader = ui.ImageShader(
+      image,
+      TileMode.clamp,
+      TileMode.clamp,
+      Matrix4.identity().storage,
+      filterQuality: FilterQuality.high,
+    );
+    _catTexCoords = _CatSoftHeadPainter.buildTexCoords(
+      image.width.toDouble(),
+      image.height.toDouble(),
+    );
   }
 
   @override
@@ -299,13 +313,13 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
       (info, synchronousCall) {
         if (!mounted) return;
         if (synchronousCall) {
-          _catImage = info.image;
+          _updateCachedCatImage(info.image);
         } else {
-          setState(() => _catImage = info.image);
+          setState(() => _updateCachedCatImage(info.image));
         }
       },
       onError: (_, __) {
-        if (mounted) setState(() => _catImage = null);
+        if (mounted) setState(() => _updateCachedCatImage(null));
       },
     );
     _catImageStream = stream;
@@ -324,6 +338,9 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
   @override
   void dispose() {
     _detachImageStream();
+    _catShader?.dispose();
+    _catShader = null;
+    _catTexCoords = null;
     _breathCtrl.dispose();
     _pressCtrl.dispose();
     _releaseCtrl.dispose();
@@ -335,12 +352,24 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
     if (_isHolding) {
       return Curves.easeOutCubic.transform(_pressCtrl.value);
     }
-    if (_releaseCtrl.isAnimating || _releaseStartPress > 0.0) {
+    if (_releaseCtrl.isAnimating || _releaseStartPress.abs() > 0.0001) {
       final elastic = Curves.elasticOut.transform(_releaseCtrl.value);
       final remaining = (1.0 - elastic).clamp(-0.22, 1.0);
-      return (_releaseStartPress * remaining).clamp(0.0, 1.0);
+      return (_releaseStartPress * remaining).clamp(-0.22, 1.0);
     }
     return 0.0;
+  }
+
+  Offset get _currentDragAmount {
+    if (_isHolding) {
+      return _dragCurrent;
+    }
+    if (_releaseCtrl.isAnimating || _releaseStartDrag != Offset.zero) {
+      final elastic = Curves.elasticOut.transform(_releaseCtrl.value);
+      final remaining = (1.0 - elastic).clamp(-0.28, 1.0);
+      return _releaseStartDrag * remaining;
+    }
+    return Offset.zero;
   }
 
   Offset _localToCatUv(Offset localInZone, Rect zone, Rect catRect) {
@@ -491,16 +520,18 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
                 builder: (context, _) {
                   final breath = 1.0 + 0.01 * math.sin(_breathCtrl.value * math.pi);
                   final press = _currentPressAmount;
-                  final drag = _dragCurrent;
+                  final drag = _currentDragAmount;
                   return Transform.scale(
                     scaleY: breath,
                     scaleX: 1.0 + (breath - 1.0) * 0.4,
                     alignment: const Alignment(0.0, CatRoomAnchorLayout.catContactNormY * 2 - 1),
-                    child: _catImage != null
+                    child: _catImage != null && _catShader != null && _catTexCoords != null
                         ? CustomPaint(
                             key: const ValueKey('cat-soft-head-view'),
                             painter: _CatSoftHeadPainter(
                               image: _catImage!,
+                              shader: _catShader!,
+                              texCoords: _catTexCoords!,
                               press: press,
                               drag: drag,
                               touchUv: _touchUv,
@@ -629,14 +660,63 @@ class _CatRoomStageState extends State<CatRoomStage> with TickerProviderStateMix
 class _CatSoftHeadPainter extends CustomPainter {
   _CatSoftHeadPainter({
     required this.image,
+    required this.shader,
+    required this.texCoords,
     required this.press,
     required this.drag,
     required this.touchUv,
   });
 
   static const int _grid = 18;
+  static const int _vertexCount = (_grid + 1) * (_grid + 1);
+
+  static final List<Offset> _baseUvs = _buildBaseUvs();
+  static final Uint16List _indices = _buildIndices();
+
+  static List<Offset> _buildBaseUvs() {
+    final list = <Offset>[];
+    for (var r = 0; r <= _grid; r++) {
+      final v = r / _grid;
+      for (var c = 0; c <= _grid; c++) {
+        list.add(Offset(c / _grid, v));
+      }
+    }
+    return List.unmodifiable(list);
+  }
+
+  static Uint16List _buildIndices() {
+    final indices = Uint16List(_grid * _grid * 6);
+    var ii = 0;
+    for (var r = 0; r < _grid; r++) {
+      for (var c = 0; c < _grid; c++) {
+        final tl = r * (_grid + 1) + c;
+        final tr = tl + 1;
+        final bl = tl + (_grid + 1);
+        final br = bl + 1;
+        indices[ii++] = tl;
+        indices[ii++] = tr;
+        indices[ii++] = bl;
+        indices[ii++] = tr;
+        indices[ii++] = br;
+        indices[ii++] = bl;
+      }
+    }
+    return indices;
+  }
+
+  static Float32List buildTexCoords(double srcWidth, double srcHeight) {
+    final coords = Float32List(_vertexCount * 2);
+    for (var i = 0; i < _vertexCount; i++) {
+      final uv = _baseUvs[i];
+      coords[i * 2] = uv.dx * srcWidth;
+      coords[i * 2 + 1] = uv.dy * srcHeight;
+    }
+    return coords;
+  }
 
   final ui.Image image;
+  final ui.ImageShader shader;
+  final Float32List texCoords;
   final double press;
   final Offset drag;
   final Offset touchUv;
@@ -646,7 +726,7 @@ class _CatSoftHeadPainter extends CustomPainter {
     final src = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
     final dst = _containRect(src.size, size);
 
-    final isResting = press <= 0.0001 && drag.dx.abs() <= 0.0001 && drag.dy.abs() <= 0.0001;
+    final isResting = press.abs() <= 0.0001 && drag.dx.abs() <= 0.0001 && drag.dy.abs() <= 0.0001;
     if (isResting) {
       canvas.drawImageRect(
         image,
@@ -657,59 +737,24 @@ class _CatSoftHeadPainter extends CustomPainter {
       return;
     }
 
-    const cols = _grid;
-    const rows = _grid;
-    final positions = Float32List((cols + 1) * (rows + 1) * 2);
-    final texCoords = Float32List((cols + 1) * (rows + 1) * 2);
-
-    var vi = 0;
-    for (var r = 0; r <= rows; r++) {
-      final v = r / rows;
-      for (var c = 0; c <= cols; c++) {
-        final u = c / cols;
-        final disp = CatHeadDeformField.computeDisplacement(
-          Offset(u, v),
-          press: press,
-          drag: drag,
-          touchUv: touchUv,
-        );
-        positions[vi * 2] = dst.left + (u + disp.dx) * dst.width;
-        positions[vi * 2 + 1] = dst.top + (v + disp.dy) * dst.height;
-        texCoords[vi * 2] = u * src.width;
-        texCoords[vi * 2 + 1] = v * src.height;
-        vi++;
-      }
+    final positions = Float32List(_vertexCount * 2);
+    for (var i = 0; i < _vertexCount; i++) {
+      final uv = _baseUvs[i];
+      final disp = CatHeadDeformField.computeDisplacement(
+        uv,
+        press: press,
+        drag: drag,
+        touchUv: touchUv,
+      );
+      positions[i * 2] = dst.left + (uv.dx + disp.dx) * dst.width;
+      positions[i * 2 + 1] = dst.top + (uv.dy + disp.dy) * dst.height;
     }
 
-    final indices = Uint16List(cols * rows * 6);
-    var ii = 0;
-    for (var r = 0; r < rows; r++) {
-      for (var c = 0; c < cols; c++) {
-        final tl = r * (cols + 1) + c;
-        final tr = tl + 1;
-        final bl = tl + (cols + 1);
-        final br = bl + 1;
-        indices[ii++] = tl;
-        indices[ii++] = tr;
-        indices[ii++] = bl;
-        indices[ii++] = tr;
-        indices[ii++] = br;
-        indices[ii++] = bl;
-      }
-    }
-
-    final shader = ui.ImageShader(
-      image,
-      TileMode.clamp,
-      TileMode.clamp,
-      Matrix4.identity().storage,
-      filterQuality: FilterQuality.high,
-    );
     final vertices = ui.Vertices.raw(
       ui.VertexMode.triangles,
       positions,
       textureCoordinates: texCoords,
-      indices: indices,
+      indices: _indices,
     );
     canvas.drawVertices(
       vertices,
@@ -719,7 +764,6 @@ class _CatSoftHeadPainter extends CustomPainter {
         ..filterQuality = FilterQuality.high,
     );
     vertices.dispose();
-    shader.dispose();
   }
 
   Rect _containRect(Size input, Size output) {
@@ -731,6 +775,8 @@ class _CatSoftHeadPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _CatSoftHeadPainter oldDelegate) =>
       oldDelegate.image != image ||
+      oldDelegate.shader != shader ||
+      oldDelegate.texCoords != texCoords ||
       oldDelegate.press != press ||
       oldDelegate.drag != drag ||
       oldDelegate.touchUv != touchUv;
