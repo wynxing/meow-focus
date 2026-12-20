@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/assets/asset_manifest.dart';
 import '../../../../core/models/app_models.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/cat_orange_alive_rig.dart';
 import '../../../../core/widgets/cat_soft_mesh.dart';
 import '../../../../core/widgets/cat_soft_mesh_masks.dart';
 import '../../../../core/widgets/paper_ui.dart';
@@ -151,6 +152,8 @@ class CatRoomStage extends StatefulWidget {
     this.showFeatherToy = false,
     required this.onTapCat,
     required this.onTapBowl,
+    this.aliveSeed,
+    this.debugShowTouchIndicator = false,
   });
 
   final CatState cat;
@@ -162,6 +165,8 @@ class CatRoomStage extends StatefulWidget {
   final bool showFeatherToy;
   final VoidCallback onTapCat;
   final VoidCallback onTapBowl;
+  final int? aliveSeed;
+  final bool debugShowTouchIndicator;
 
   @override
   State<CatRoomStage> createState() => _CatRoomStageState();
@@ -261,6 +266,9 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
               breathController: _breathCtrl,
               breathScale: 0.01,
               breathAlignment: const Alignment(0.0, CatRoomAnchorLayout.catContactNormY * 2 - 1),
+              aliveRigSpec: CatOrangeRigSpec.forCat(widget.cat.breed, pose: CatMeshPose.home),
+              aliveSeed: widget.aliveSeed,
+              debugShowTouchIndicator: widget.debugShowTouchIndicator,
               isOccluded: (localPos, _) => layout.isCatOccluded(
                 localPos,
                 showSunflowerBed: widget.showSunflowerBed,
