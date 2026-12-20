@@ -153,6 +153,7 @@ class AppController extends StateNotifier<AppViewState> {
   );
 
   final ApiClient apiClient;
+  bool _petInFlight = false;
   final SessionStorage storage;
   StreamSubscription<SseEvent>? _sseSub;
   Timer? _sseReconnectTimer;
@@ -602,6 +603,10 @@ class AppController extends StateNotifier<AppViewState> {
 
   Future<String> petCat() async {
     if (state.isOnline) {
+      if (_petInFlight) {
+        return '';
+      }
+      _petInFlight = true;
       try {
         final res = await apiClient.petCat();
         final catMap = res['cat'] as Map<String, dynamic>?;
@@ -614,6 +619,8 @@ class AppController extends StateNotifier<AppViewState> {
             : '今天已经摸过3次啦，猫猫舒服得直呼噜';
       } catch (e) {
         return ApiClient.describeError(e);
+      } finally {
+        _petInFlight = false;
       }
     }
 

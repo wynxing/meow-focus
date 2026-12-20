@@ -100,6 +100,8 @@ class AssetManifest {
   static const String v2HomeBackground = 'assets/images/v2/home_bg_day.jpg';
   static const String v2StudyBackground = 'assets/images/v2/study_bg_night.jpg';
   static const String v2GrainTile = 'assets/images/v2/grain_tile.png';
+  static const String v2SunflowerBedBack = 'assets/images/v2/decor_sunflower_bed_back.png';
+  static const String v2SunflowerBedFront = 'assets/images/v2/decor_sunflower_bed_front.png';
 
   /// 改版后的猫咪透明母版：home = 窝里趴（捏脸摸头），study = 桌上趴（摸身体）。
   static String v2CatAsset(String breed, {required bool study}) {
