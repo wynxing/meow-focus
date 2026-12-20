@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'cat_orange_alive_rig.dart';
 import 'cat_soft_mesh_masks.dart';
 
 /// Pose template for the 1024×1024 v2 transparent cat sprites.
@@ -1369,6 +1370,9 @@ class InteractiveCatMesh extends StatefulWidget {
     this.onPetGestureComplete,
     this.onVisualTouch,
     this.marksBuilder,
+    this.aliveRigSpec,
+    this.aliveSeed,
+    this.debugShowTouchIndicator = false,
   });
 
   final String assetPath;
@@ -1380,6 +1384,15 @@ class InteractiveCatMesh extends StatefulWidget {
   final Alignment breathAlignment;
   final bool isotropicBreath;
   final bool Function(Offset localPos, Offset catUv)? isOccluded;
+
+  /// Optional articulated orange-cat rig (null for all other breeds).
+  final CatOrangeRigSpec? aliveRigSpec;
+
+  /// Optional fixed RNG seed used strictly for deterministic tests/demos.
+  final int? aliveSeed;
+
+  /// Optional visible touch dot for demo capture harnesses (always false in production).
+  final bool debugShowTouchIndicator;
 
   /// Fired at most once per completed (non-cancelled) gesture.
   /// `null` on Focus screen (no reward).
@@ -1401,8 +1414,13 @@ class InteractiveCatMesh extends StatefulWidget {
 }
 
 class InteractiveCatMeshState extends State<InteractiveCatMesh>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final CatSoftMeshSimulation _sim;
+  CatOrangeAliveSimulation? _aliveSim;
+  CatOrangeRigAssets? _aliveAssets;
+  int _aliveLoadToken = 0;
+  bool _appResumed = true;
+  bool _reduceMotion = false;
   late final Ticker _ticker;
   late final AnimationController _marksCtrl;
   final ValueNotifier<int> _paintTick = ValueNotifier<int>(0);
@@ -1411,6 +1429,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   int? _activePointerId;
   bool _rewardSettledForPointer = false;
   bool _wasHolding = false;
+  Offset? _debugPointerLocal;
 
   ui.Image? _image;
   ui.ImageShader? _shader;
@@ -1422,9 +1441,21 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   /// Exposes the current physics snapshot for automated inspection/tests.
   CatSoftMeshSnapshot get currentSnapshot => _sim.snapshot();
 
+  /// Exposes the current orange-cat alive rig snapshot (rest for other breeds).
+  CatOrangeAliveSnapshot get currentAliveSnapshot =>
+      _aliveSim?.snapshot() ?? CatOrangeAliveSnapshot.rest;
+
+  /// Whether the internal animation ticker is currently running.
+  bool get isTickerActive => _ticker.isActive;
+
   /// Triggers a soft tap feedback (used by accessibility `Semantics.onTap`).
   void triggerSemanticPet() {
     _sim.triggerTapPulse();
+    _aliveSim?.setTouch(
+      holding: false,
+      touchUv: _sim.currentTouchUv,
+      region: _sim.activeRegion,
+    );
     _ensureTickerRunning();
     _marksCtrl.forward(from: 0);
     widget.onVisualTouch?.call(_sim.currentTouchUv, false, _sim.activeRegion);
@@ -1435,10 +1466,17 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sim = CatSoftMeshSimulation(
       profile: widget.profile,
       amplitudeScale: widget.amplitudeScale,
     );
+    if (widget.aliveRigSpec != null) {
+      _aliveSim = CatOrangeAliveSimulation(
+        spec: widget.aliveRigSpec!,
+        seed: widget.aliveSeed,
+      );
+    }
     _ticker = createTicker(_onTick);
     _marksCtrl = AnimationController(
       vsync: this,
@@ -1447,9 +1485,39 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed == _appResumed) return;
+    _appResumed = resumed;
+    if (!resumed) {
+      if (_ticker.isActive) {
+        _ticker.stop();
+        _lastTickElapsed = null;
+      }
+    } else if (_shouldRunAliveTicker) {
+      _ensureTickerRunning();
+    }
+  }
+
+  bool get _shouldRunAliveTicker =>
+      widget.aliveRigSpec != null &&
+      _aliveSim != null &&
+      _appResumed &&
+      !_reduceMotion;
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _aliveSim?.setIdleEnabled(!_reduceMotion && _appResumed);
     _resolveImage();
+    _resolveAliveAssets();
+    if (_shouldRunAliveTicker) {
+      _ensureTickerRunning();
+    } else if (_reduceMotion && !_sim.isHolding && _ticker.isActive) {
+      _ticker.stop();
+      _lastTickElapsed = null;
+    }
   }
 
   @override
@@ -1463,6 +1531,47 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     if (oldWidget.assetPath != widget.assetPath) {
       _resolveImage();
     }
+    if (oldWidget.aliveRigSpec != widget.aliveRigSpec ||
+        oldWidget.aliveSeed != widget.aliveSeed) {
+      if (widget.aliveRigSpec == null) {
+        _aliveLoadToken++;
+        _aliveSim = null;
+        _aliveAssets?.dispose();
+        _aliveAssets = null;
+      } else {
+        if (_aliveSim == null || oldWidget.aliveSeed != widget.aliveSeed) {
+          _aliveSim = CatOrangeAliveSimulation(
+            spec: widget.aliveRigSpec!,
+            seed: widget.aliveSeed,
+          );
+        } else {
+          _aliveSim!.updateSpec(widget.aliveRigSpec!);
+        }
+        _aliveSim!.setIdleEnabled(!_reduceMotion && _appResumed);
+        _resolveAliveAssets();
+        if (_shouldRunAliveTicker) _ensureTickerRunning();
+      }
+    }
+  }
+
+  void _resolveAliveAssets() {
+    final spec = widget.aliveRigSpec;
+    if (spec == null) return;
+    if (_aliveAssets != null && _aliveAssets!.spec.pose == spec.pose) return;
+    final token = ++_aliveLoadToken;
+    final config = createLocalImageConfiguration(context);
+    CatOrangeRigAssets.load(spec, config).then((loaded) {
+      if (!mounted || token != _aliveLoadToken) {
+        loaded.dispose();
+        return;
+      }
+      setState(() {
+        _aliveAssets?.dispose();
+        _aliveAssets = loaded;
+      });
+    }, onError: (_) {
+      // Fall back gracefully to standard single-sprite soft mesh on load error.
+    });
   }
 
   void _updateCachedImage(ui.Image? image) {
@@ -1531,8 +1640,12 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     _lastTickElapsed = elapsed;
     final dt = prev == null ? 1 / 60 : (elapsed - prev).inMicroseconds / 1e6;
     final stillActive = _sim.step(dt);
+    if (_aliveSim != null) {
+      _aliveSim!.step(dt);
+    }
     _paintTick.value++;
-    if (!stillActive && !_sim.isHolding && _ticker.isActive) {
+    final keepAlive = _shouldRunAliveTicker || (_aliveSim != null && !_aliveSim!.snapshot().isRest);
+    if (!stillActive && !_sim.isHolding && !keepAlive && _ticker.isActive) {
       _ticker.stop();
       _lastTickElapsed = null;
     }
@@ -1559,7 +1672,9 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     _activePointerId = event.pointer;
     _rewardSettledForPointer = false;
     _wasHolding = true;
+    _debugPointerLocal = event.localPosition;
     _sim.pointerDown(uv);
+    _aliveSim?.setTouch(holding: true, touchUv: uv, region: _sim.activeRegion);
     _ensureTickerRunning();
     _marksCtrl.forward(from: 0);
     widget.onVisualTouch?.call(uv, true, _sim.activeRegion);
@@ -1569,7 +1684,9 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   void _onPointerMove(PointerMoveEvent event, Size box) {
     if (event.pointer != _activePointerId) return;
     final uv = _toCatUv(event.localPosition, box);
+    _debugPointerLocal = event.localPosition;
     _sim.pointerMove(uv);
+    _aliveSim?.setTouch(holding: true, touchUv: uv, region: _sim.activeRegion);
     _ensureTickerRunning();
     widget.onVisualTouch?.call(uv, true, _sim.activeRegion);
   }
@@ -1579,7 +1696,13 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     _rewardSettledForPointer = true;
     _activePointerId = null;
     _wasHolding = false;
+    _debugPointerLocal = null;
     _sim.pointerUp(cancelled: cancelled);
+    _aliveSim?.setTouch(
+      holding: false,
+      touchUv: _sim.currentTouchUv,
+      region: _sim.activeRegion,
+    );
     _ensureTickerRunning();
     if (!_marksCtrl.isAnimating) {
       _marksCtrl.forward(from: cancelled ? 0.6 : 0.25);
@@ -1593,6 +1716,10 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _aliveLoadToken++;
+    _aliveAssets?.dispose();
+    _aliveAssets = null;
     _detachImageStream();
     _ticker.dispose();
     _marksCtrl.dispose();
@@ -1625,23 +1752,36 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
             final breathVal = widget.breathController?.value ?? 0.0;
             final breath = 1.0 + widget.breathScale * math.sin(breathVal * math.pi);
 
-            final core = _image != null && _shader != null && _texCoords != null
+            final aliveSnap = _aliveSim?.snapshot() ?? CatOrangeAliveSnapshot.rest;
+            final core = _image != null && _aliveAssets != null && _aliveSim != null
                 ? CustomPaint(
-                    key: ValueKey('cat-soft-mesh-${widget.profile.pose.name}'),
-                    painter: CatSoftMeshPainter(
-                      image: _image!,
-                      shader: _shader!,
-                      texCoords: _texCoords!,
+                    key: ValueKey('cat-orange-alive-${widget.profile.pose.name}'),
+                    painter: CatOrangeAlivePainter(
+                      origImage: _image!,
+                      assets: _aliveAssets!,
                       profile: widget.profile,
-                      state: snap,
+                      meshState: snap,
+                      aliveState: aliveSnap,
                       amplitudeScale: widget.amplitudeScale,
                     ),
                   )
-                : Image.asset(
-                    widget.assetPath,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.high,
-                  );
+                : _image != null && _shader != null && _texCoords != null
+                    ? CustomPaint(
+                        key: ValueKey('cat-soft-mesh-${widget.profile.pose.name}'),
+                        painter: CatSoftMeshPainter(
+                          image: _image!,
+                          shader: _shader!,
+                          texCoords: _texCoords!,
+                          profile: widget.profile,
+                          state: snap,
+                          amplitudeScale: widget.amplitudeScale,
+                        ),
+                      )
+                    : Image.asset(
+                        widget.assetPath,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.high,
+                      );
 
             final transformed = Transform.scale(
               scaleY: breath,
@@ -1656,13 +1796,20 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
               _wasHolding,
               _marksCtrl.isAnimating ? _marksCtrl.value : (_wasHolding ? 0.25 : 1.0),
             );
+            final showDot = widget.debugShowTouchIndicator && _debugPointerLocal != null;
 
-            if (marks == null) return transformed;
+            if (marks == null && !showDot) return transformed;
             return Stack(
               fit: StackFit.expand,
               children: [
                 transformed,
-                IgnorePointer(child: CustomPaint(painter: marks)),
+                if (marks != null) IgnorePointer(child: CustomPaint(painter: marks)),
+                if (showDot)
+                  IgnorePointer(
+                    child: CustomPaint(
+                      painter: _DebugTouchIndicatorPainter(_debugPointerLocal!),
+                    ),
+                  ),
               ],
             );
           },
@@ -1828,4 +1975,26 @@ double _smoothstep(double edge0, double edge1, double x) {
   if ((edge1 - edge0).abs() < 1e-6) return x >= edge1 ? 1.0 : 0.0;
   final t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
   return t * t * (3.0 - 2.0 * t);
+}
+
+class _DebugTouchIndicatorPainter extends CustomPainter {
+  _DebugTouchIndicatorPainter(this.pos);
+  final Offset pos;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = (size.width * 0.028).clamp(5.5, 11.0);
+    final fill = Paint()..color = const Color(0xCCFFFFFF);
+    final ring = Paint()
+      ..color = const Color(0xFFD65E3F)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (r * 0.28).clamp(1.8, 3.0);
+    canvas.drawCircle(pos, r, fill);
+    canvas.drawCircle(pos, r, ring);
+    canvas.drawCircle(pos, r * 0.32, Paint()..color = const Color(0xFFD65E3F));
+  }
+
+  @override
+  bool shouldRepaint(covariant _DebugTouchIndicatorPainter oldDelegate) =>
+      oldDelegate.pos != pos;
 }

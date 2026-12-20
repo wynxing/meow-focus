@@ -30,6 +30,7 @@ flutter:
     - assets/images/room/
     - assets/images/v2/
     - assets/images/v2/cats/
+    - assets/images/v2/cats/orange_rig/
     - assets/images/v2/icons/
     - assets/audio/
     - assets/fonts/OFL.txt
