@@ -1,7 +1,7 @@
 name: meow_focus
 description: 双人共养猫咪 + 番茄钟专注 Flutter 应用（治愈 2.5D 动漫风）
 publish_to: 'none'
-version: 1.0.1+8
+version: 1.0.2+9
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
