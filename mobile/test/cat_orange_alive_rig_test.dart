@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
@@ -549,5 +550,182 @@ void main() {
     });
     expect(caught, isNotNull, reason: 'cancelled async load should abort cleanly and release partial clones');
     expect(tester.takeException(), isNull);
+  });
+
+  test('trajectory + time classifier keeps eyes open on slow swipe, deceleration, and reversals while preserving micro-rub nuzzle (home & study)', () {
+    for (final spec in const [CatOrangeRigSpec.home, CatOrangeRigSpec.study]) {
+      final label = spec.pose == CatMeshPose.home ? 'home' : 'study';
+
+      // 1. Continuous slow linear swipe (0.025 uv/s, well below old 0.045 speed threshold!)
+      for (final dt in [1 / 60, 1 / 120]) {
+        final sim = CatOrangeAliveSimulation(spec: spec, seed: 2026);
+        final steps = (8.0 / dt).round();
+        var maxSquint = 0.0;
+        var maxBlink = 0.0;
+        var everNuzzled = false;
+        double? earlyGazeX;
+        for (var i = 0; i < steps; i++) {
+          final t = i * dt;
+          final u = 0.18 + 0.025 * t;
+          sim.setTouch(
+            holding: true,
+            touchUv: Offset(u, 0.21),
+            region: CatPetRegion.crown,
+            dtSeconds: i == 0 ? null : dt,
+          );
+          sim.step(dt);
+          final s = sim.snapshot();
+          if (i == (0.6 / dt).round()) earlyGazeX = s.gazeNorm.dx;
+          if (s.happySquint > maxSquint) maxSquint = s.happySquint;
+          if (s.blink > maxBlink) maxBlink = s.blink;
+          if (sim.isNuzzling) everNuzzled = true;
+        }
+        expect(maxSquint, lessThan(0.05), reason: '$label slow swipe (dt=$dt) must not squint');
+        expect(maxBlink, lessThan(0.05), reason: '$label slow swipe (dt=$dt) must not blink mid-tracking');
+        expect(everNuzzled, isFalse, reason: '$label slow swipe (dt=$dt) must not trigger nuzzle');
+        expect(
+          sim.snapshot().gazeNorm.dx,
+          greaterThan(earlyGazeX! + 0.65),
+          reason: '$label gaze should follow slow swipe from left to right',
+        );
+      }
+
+      // 2. Back-and-forth horizontal swipe with 0.40s endpoint deceleration pauses & reversals
+      {
+        final sim = CatOrangeAliveSimulation(spec: spec, seed: 2033);
+        const dt = 1 / 60;
+        final left = 0.16;
+        final right = spec.pose == CatMeshPose.home ? 0.48 : 0.40;
+        var maxSquint = 0.0;
+        var maxBlink = 0.0;
+        var everNuzzled = false;
+
+        void runSegment(double duration, Offset Function(double p) posAt) {
+          final n = (duration / dt).round();
+          for (var i = 0; i < n; i++) {
+            final p = i / (n - 1);
+            sim.setTouch(
+              holding: true,
+              touchUv: posAt(p),
+              region: CatPetRegion.crown,
+              dtSeconds: dt,
+            );
+            sim.step(dt);
+            final s = sim.snapshot();
+            if (s.happySquint > maxSquint) maxSquint = s.happySquint;
+            if (s.blink > maxBlink) maxBlink = s.blink;
+            if (sim.isNuzzling) everNuzzled = true;
+          }
+        }
+
+        // Start -> R -> pause -> L -> pause -> R -> pause -> L
+        sim.setTouch(holding: true, touchUv: Offset(left, 0.21), region: CatPetRegion.crown);
+        for (var cycle = 0; cycle < 2; cycle++) {
+          runSegment(1.6, (p) => Offset(left + (right - left) * (0.5 - 0.5 * (1.0 - p * p)), 0.21));
+          runSegment(0.40, (_) => Offset(right, 0.21)); // endpoint slowdown / turnaround dwell
+          runSegment(1.6, (p) => Offset(right - (right - left) * p, 0.21));
+          runSegment(0.40, (_) => Offset(left, 0.21)); // endpoint slowdown / turnaround dwell
+        }
+        expect(maxSquint, lessThan(0.05), reason: '$label reversal endpoints must stay wide open');
+        expect(maxBlink, lessThan(0.05), reason: '$label active reversals must not trigger random blink');
+        expect(everNuzzled, isFalse, reason: '$label reversals must not trigger nuzzle');
+      }
+
+      // 3. Brief mid-swipe slowdown (0.45s crawl) then resume
+      {
+        final sim = CatOrangeAliveSimulation(spec: spec, seed: 77);
+        const dt = 1 / 60;
+        var u = 0.16;
+        var maxSquint = 0.0;
+        for (var i = 0; i < (3.0 / dt).round(); i++) {
+          final t = i * dt;
+          final speed = (t >= 1.0 && t < 1.45) ? 0.005 : 0.12;
+          u = (u + speed * dt).clamp(0.16, 0.48);
+          sim.setTouch(
+            holding: true,
+            touchUv: Offset(u, 0.21),
+            region: CatPetRegion.crown,
+            dtSeconds: i == 0 ? null : dt,
+          );
+          sim.step(dt);
+          if (sim.snapshot().happySquint > maxSquint) maxSquint = sim.snapshot().happySquint;
+        }
+        expect(maxSquint, lessThan(0.05), reason: '$label brief mid-swipe slowdown must not squint');
+      }
+
+      // 4. Swipe -> genuine localized cheek micro-rub -> nuzzle activates -> swipe away -> eyes reopen!
+      {
+        final sim = CatOrangeAliveSimulation(spec: spec, seed: 2026);
+        const dt = 1 / 60;
+        final cheekX = spec.pose == CatMeshPose.home ? 0.485 : 0.395;
+        final cheekY = spec.pose == CatMeshPose.home ? 0.375 : 0.35;
+
+        // First glide across forehead.
+        for (var i = 0; i < (1.2 / dt).round(); i++) {
+          final u = 0.16 + 0.24 * (i / ((1.2 / dt).round() - 1));
+          sim.setTouch(
+            holding: true,
+            touchUv: Offset(u, 0.21),
+            region: CatPetRegion.crown,
+            dtSeconds: i == 0 ? null : dt,
+          );
+          sim.step(dt);
+        }
+        expect(sim.isTrackingSwipe, isTrue);
+        expect(sim.snapshot().happySquint, lessThan(0.05));
+
+        // Move onto cheek and do smooth gentle circular micro-rubbing for 2.2s.
+        for (var i = 0; i < (2.2 / dt).round(); i++) {
+          final t = i * dt;
+          final u = cheekX + 0.004 * math.sin(t * 2.2);
+          final v = cheekY + 0.003 * math.cos(t * 1.9);
+          sim.setTouch(
+            holding: true,
+            touchUv: Offset(u, v),
+            region: CatPetRegion.rightCheek,
+            dtSeconds: dt,
+          );
+          sim.step(dt);
+        }
+        expect(sim.isNuzzling, isTrue, reason: '$label post-swipe localized micro-rub must activate nuzzle');
+        expect(sim.snapshot().happySquint, greaterThan(spec.nuzzleMaxSquint * 0.85));
+
+        // Drag away back across head -> exits nuzzle and reopens eyes smoothly.
+        for (var i = 0; i < (1.0 / dt).round(); i++) {
+          final u = cheekX - 0.26 * (i / ((1.0 / dt).round() - 1));
+          sim.setTouch(
+            holding: true,
+            touchUv: Offset(u, 0.22),
+            region: CatPetRegion.crown,
+            dtSeconds: dt,
+          );
+          sim.step(dt);
+        }
+        expect(sim.isNuzzling, isFalse, reason: '$label dragging away from cheek must exit nuzzle');
+        expect(sim.snapshot().happySquint, lessThan(0.10), reason: '$label eyes must reopen when swiping away');
+      }
+
+      // 5. Lively circular cheek micro-rub (r=0.010, ~1.1Hz) still counts as localized dwelling
+      {
+        final sim = CatOrangeAliveSimulation(spec: spec, seed: 55);
+        const dt = 1 / 60;
+        final cx = spec.pose == CatMeshPose.home ? 0.485 : 0.395;
+        final cy = spec.pose == CatMeshPose.home ? 0.375 : 0.35;
+        for (var i = 0; i < (1.8 / dt).round(); i++) {
+          final t = i * dt;
+          final angle = t * 2.0 * math.pi * 1.1;
+          final u = cx + 0.010 * math.cos(angle);
+          final v = cy + 0.008 * math.sin(angle);
+          sim.setTouch(
+            holding: true,
+            touchUv: Offset(u, v),
+            region: CatPetRegion.rightCheek,
+            dtSeconds: i == 0 ? null : dt,
+          );
+          sim.step(dt);
+        }
+        expect(sim.isNuzzling, isTrue, reason: '$label lively circular cheek rub must still trigger nuzzle');
+      }
+    }
   });
 }
