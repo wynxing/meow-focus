@@ -1,6 +1,6 @@
 # 喵时 MeowFocus
 
-面向情侣与挚友的双人共养猫咪 + 番茄钟专注 App。移动端用 Flutter，后端用 Go + PostgreSQL，当前正式版本 **[v1.0.0](https://github.com/wynxing/meow-focus/releases/tag/v1.0.0)**。
+面向情侣与挚友的双人共养猫咪 + 番茄钟专注 App。移动端用 Flutter，后端用 Go + PostgreSQL，当前正式版本 **[v1.0.3](https://github.com/wynxing/meow-focus/releases/tag/v1.0.3)**。
 
 - **双人共养**：1 对 1 强绑定，共享同一只猫的饱腹度、心情、金币与喂食记录；支持 24 小时冷静期与撤销解绑。
 - **专注陪伴**：15 / 25 / 45 / 60 分钟番茄钟、双人同频 1.5 倍金币、3 款白噪音、专注期间猫咪陪学并消耗饱腹度。
@@ -93,7 +93,7 @@ flutter test --update-goldens # 改 UI / 文案后重新生成基准图
 - **CI**（`.github/workflows/ci.yml`）：PR 到 `main` 与 push `main` 时触发。`server-ci` 跑 `go test -v -race ./...`（含 PostgreSQL 16 集成测试），`mobile-ci` 跑 `flutter analyze` + `flutter test`。
 - **发版**（`.github/workflows/release.yml`）：推送 `v*` 标签（或在 Actions 手动 `Run workflow`）触发。流程会跑 Go 测试并编 Linux 服务端二进制、生成 Android 工程并 patch 清单、跑 Flutter analyze/test、`flutter build apk --release`，最后附带 SHA-256 校验文件发布到 GitHub Releases。
 
-当前版本 `mobile/pubspec.yaml` 为 `1.0.0+7`，对应发布 [v1.0.0](https://github.com/wynxing/meow-focus/releases/tag/v1.0.0)（安卓 APK 与 Linux 服务端二进制）。版本历史见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本 `mobile/pubspec.yaml` 为 `1.0.3+12`，对应发布 [v1.0.3](https://github.com/wynxing/meow-focus/releases/tag/v1.0.3)（安卓 APK 与 Linux 服务端二进制）。版本历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 相关文档
 
@@ -102,3 +102,9 @@ flutter test --update-goldens # 改 UI / 文案后重新生成基准图
 - [美术风格与生产规范 v2.0（莫比乌斯清线 × Risograph）](docs/ART_STYLE_GUIDE.md)
 - [界面文案与渐进式披露规范 v1.1](docs/UI_GUIDELINES.md)
 - [版本更新记录](CHANGELOG.md)
+
+## 开源协议
+
+本项目代码采用 [MIT License](LICENSE)。
+
+`mobile/assets/fonts/` 下的 `MeowSans` 字体（Noto Sans SC 子集）继续遵循 **SIL Open Font License 1.1**，详见 [OFL.txt](mobile/assets/fonts/OFL.txt)。
