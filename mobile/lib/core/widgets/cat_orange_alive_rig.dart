@@ -1099,9 +1099,10 @@ class _RigLoadCancelled implements Exception {
 
 /// Decoded GPU image bundle for one orange cat pose (`home` or `study`).
 ///
-/// Owns an independent [ImageInfo.clone] for every texture so global
-/// `imageCache.evict()` / `imageCache.clear()` can never invalidate textures
-/// currently in use, and releases all owned handles deterministically on [dispose].
+/// Owns one independent [ImageInfo] per texture (taken directly from Flutter's
+/// [ImageStreamListener] callback clone) so global `imageCache.evict()` /
+/// `imageCache.clear()` can never invalidate textures currently in use, and
+/// releases all owned handles deterministically on [dispose].
 class CatOrangeRigAssets {
   CatOrangeRigAssets({
     required this.spec,
@@ -1148,27 +1149,51 @@ class CatOrangeRigAssets {
     _ownedInfos.clear();
   }
 
-  /// Resolves [asset] and returns a freshly **cloned** [ImageInfo] owned by the caller.
+  /// Resolves [asset] and transfers ownership of the callback's [ImageInfo] to the caller.
   ///
-  /// Per Flutter's [ImageStreamListener] contract, listeners do not own the incoming
-  /// `info` parameter; cloning keeps the underlying `ui.Image` alive across cache eviction.
+  /// Per Flutter's [ImageStreamListener] contract (`ImageStreamCompleter.addListener` and
+  /// `setImage`), each `onImage` invocation passes an owned clone to the listener, which
+  /// must either keep that reference or call [ImageInfo.dispose] on every exit path
+  /// (including cancellation, exceptions, and duplicate deliveries).
   static Future<ImageInfo> _loadImageInfo(
     String asset,
     ImageConfiguration config, {
     bool Function()? isCancelled,
+    ImageProvider Function(String asset)? providerBuilder,
   }) {
+    try {
+      if (isCancelled?.call() ?? false) {
+        return Future<ImageInfo>.error(const _RigLoadCancelled());
+      }
+    } catch (err, st) {
+      return Future<ImageInfo>.error(err, st);
+    }
     final completer = Completer<ImageInfo>();
-    final stream = AssetImage(asset).resolve(config);
+    final provider = providerBuilder != null ? providerBuilder(asset) : AssetImage(asset);
+    final stream = provider.resolve(config);
     late ImageStreamListener listener;
     listener = ImageStreamListener(
       (info, _) {
         stream.removeListener(listener);
-        if (completer.isCompleted) return;
-        if (isCancelled?.call() ?? false) {
+        if (completer.isCompleted) {
+          info.dispose();
+          return;
+        }
+        bool cancelled;
+        try {
+          cancelled = isCancelled?.call() ?? false;
+        } catch (err, st) {
+          info.dispose();
+          completer.completeError(err, st);
+          return;
+        }
+        if (cancelled) {
+          info.dispose();
           completer.completeError(const _RigLoadCancelled());
           return;
         }
-        completer.complete(info.clone());
+        // Take direct ownership of the clone transferred by ImageStreamCompleter.
+        completer.complete(info);
       },
       onError: (err, st) {
         stream.removeListener(listener);
@@ -1179,22 +1204,77 @@ class CatOrangeRigAssets {
     return completer.future;
   }
 
+  @visibleForTesting
+  static Future<ImageInfo> debugLoadImageInfo(
+    String asset,
+    ImageConfiguration config, {
+    bool Function()? isCancelled,
+    ImageProvider Function(String asset)? providerBuilder,
+  }) {
+    return _loadImageInfo(
+      asset,
+      config,
+      isCancelled: isCancelled,
+      providerBuilder: providerBuilder,
+    );
+  }
+
   static Future<CatOrangeRigAssets> load(
     CatOrangeRigSpec spec,
     ImageConfiguration config, {
     bool Function()? isCancelled,
+  }) {
+    return _load(spec, config, isCancelled: isCancelled);
+  }
+
+  @visibleForTesting
+  static Future<CatOrangeRigAssets> debugLoad(
+    CatOrangeRigSpec spec,
+    ImageConfiguration config, {
+    bool Function()? isCancelled,
+    ImageProvider Function(String asset)? providerBuilder,
+  }) {
+    return _load(
+      spec,
+      config,
+      isCancelled: isCancelled,
+      providerBuilder: providerBuilder,
+    );
+  }
+
+  static Future<CatOrangeRigAssets> _load(
+    CatOrangeRigSpec spec,
+    ImageConfiguration config, {
+    bool Function()? isCancelled,
+    ImageProvider Function(String asset)? providerBuilder,
   }) async {
     final owned = <ImageInfo>[];
+    var aborted = false;
     void disposeOwned() {
+      aborted = true;
       for (final info in owned) {
         info.dispose();
       }
       owned.clear();
     }
 
+    bool checkCancelled() => aborted || (isCancelled?.call() ?? false);
+
     Future<ui.Image> loadTracked(String asset) async {
-      final info = await _loadImageInfo(asset, config, isCancelled: isCancelled);
-      if (isCancelled?.call() ?? false) {
+      final info = await _loadImageInfo(
+        asset,
+        config,
+        isCancelled: checkCancelled,
+        providerBuilder: providerBuilder,
+      );
+      bool cancelled;
+      try {
+        cancelled = checkCancelled();
+      } catch (_) {
+        info.dispose();
+        rethrow;
+      }
+      if (cancelled) {
         info.dispose();
         throw const _RigLoadCancelled();
       }
@@ -1209,7 +1289,7 @@ class CatOrangeRigAssets {
         loadTracked(e.irisAsset),
         loadTracked(e.pupilAsset),
         loadTracked(e.lidAsset),
-      ]);
+      ], eagerError: true);
       return CatOrangeEyeAssets(
         mask: imgs[0],
         cover: imgs[1],
@@ -1219,6 +1299,8 @@ class CatOrangeRigAssets {
       );
     }
 
+    ui.ImageShader? bodyShader;
+    ui.ImageShader? tailShader;
     try {
       final results = await Future.wait([
         loadTracked(spec.bodyAsset),
@@ -1228,9 +1310,9 @@ class CatOrangeRigAssets {
         loadEye(spec.leftEye),
         loadEye(spec.rightEye),
         if (spec.elbowOccluderAsset != null) loadTracked(spec.elbowOccluderAsset!),
-      ]);
+      ], eagerError: true);
 
-      if (isCancelled?.call() ?? false) {
+      if (checkCancelled()) {
         disposeOwned();
         throw const _RigLoadCancelled();
       }
@@ -1243,14 +1325,14 @@ class CatOrangeRigAssets {
       final rightEye = results[5] as CatOrangeEyeAssets;
       final elbow = results.length > 6 ? results[6] as ui.Image : null;
 
-      final bodyShader = ui.ImageShader(
+      bodyShader = ui.ImageShader(
         body,
         TileMode.clamp,
         TileMode.clamp,
         Matrix4.identity().storage,
         filterQuality: FilterQuality.high,
       );
-      final tailShader = ui.ImageShader(
+      tailShader = ui.ImageShader(
         tail,
         TileMode.clamp,
         TileMode.clamp,
@@ -1276,6 +1358,8 @@ class CatOrangeRigAssets {
         elbowOccluder: elbow,
       );
     } catch (_) {
+      bodyShader?.dispose();
+      tailShader?.dispose();
       disposeOwned();
       rethrow;
     }
