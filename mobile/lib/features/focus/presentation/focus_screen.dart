@@ -10,11 +10,19 @@ import '../../../core/assets/asset_manifest.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/cat_orange_alive_rig.dart';
 import '../../../core/widgets/cat_soft_mesh.dart';
 import '../../../core/widgets/paper_ui.dart';
 
 class FocusScreen extends ConsumerStatefulWidget {
-  const FocusScreen({super.key});
+  const FocusScreen({
+    super.key,
+    this.aliveSeed,
+    this.debugShowTouchIndicator = false,
+  });
+
+  final int? aliveSeed;
+  final bool debugShowTouchIndicator;
 
   @override
   ConsumerState<FocusScreen> createState() => _FocusScreenState();
@@ -238,6 +246,8 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
             child: _StudyScene(
               cat: appState.cat,
               isRunning: isRunning,
+              aliveSeed: widget.aliveSeed,
+              debugShowTouchIndicator: widget.debugShowTouchIndicator,
             ),
           ),
           SafeArea(
@@ -563,13 +573,20 @@ class _PickChip extends StatelessWidget {
 /// 头像框按背景同一映射（scale / dx / dy）换算到屏幕坐标，放大覆盖残留，
 /// 同时承担「你 / TA」双人位的占位，不会被屏幕边缘裁掉内容。
 class _StudyScene extends StatefulWidget {
-  const _StudyScene({required this.cat, required this.isRunning});
+  const _StudyScene({
+    required this.cat,
+    required this.isRunning,
+    this.aliveSeed,
+    this.debugShowTouchIndicator = false,
+  });
 
   /// Slightly gentler deformation amplitude during deep focus sessions.
   static const double studyAmplitudeScale = 0.72;
 
   final CatState cat;
   final bool isRunning;
+  final int? aliveSeed;
+  final bool debugShowTouchIndicator;
 
   @override
   State<_StudyScene> createState() => _StudySceneState();
@@ -641,6 +658,9 @@ class _StudySceneState extends State<_StudyScene> with SingleTickerProviderState
                 breathScale: 0.008,
                 breathAlignment: Alignment.center,
                 isotropicBreath: true,
+                aliveRigSpec: CatOrangeRigSpec.forCat(widget.cat.breed, pose: CatMeshPose.study),
+                aliveSeed: widget.aliveSeed,
+                debugShowTouchIndicator: widget.debugShowTouchIndicator,
                 isOccluded: (localPos, _) {
                   final screenPt = catRect.topLeft + localPos;
                   return leftFrameRect.contains(screenPt) || rightFrameRect.contains(screenPt);
