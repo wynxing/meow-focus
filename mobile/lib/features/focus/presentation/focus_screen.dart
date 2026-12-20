@@ -10,6 +10,7 @@ import '../../../core/assets/asset_manifest.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/cat_soft_mesh.dart';
 import '../../../core/widgets/paper_ui.dart';
 
 class FocusScreen extends ConsumerStatefulWidget {
@@ -244,12 +245,10 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final dialSize = math.min(190.0, math.max(128.0, constraints.maxHeight * 0.235));
-                return SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                    child: IntrinsicHeight(
-                      child: Column(
-                        children: [
+                // Keep the middle desk area free of a full-screen Scrollable so
+                // petting touches reach the study cat directly.
+                return Column(
+                  children: [
                           Row(
                             children: [
                               Tooltip(
@@ -378,9 +377,6 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
                             ],
                           ),
                         ],
-                      ),
-                    ),
-                  ),
                 );
               },
             ),
@@ -569,6 +565,9 @@ class _PickChip extends StatelessWidget {
 class _StudyScene extends StatefulWidget {
   const _StudyScene({required this.cat, required this.isRunning});
 
+  /// Slightly gentler deformation amplitude during deep focus sessions.
+  static const double studyAmplitudeScale = 0.72;
+
   final CatState cat;
   final bool isRunning;
 
@@ -576,45 +575,26 @@ class _StudyScene extends StatefulWidget {
   State<_StudyScene> createState() => _StudySceneState();
 }
 
-class _StudySceneState extends State<_StudyScene> with TickerProviderStateMixin {
+class _StudySceneState extends State<_StudyScene> with SingleTickerProviderStateMixin {
   late final AnimationController _breathCtrl;
-  late final AnimationController _springCtrl;
-  late final AnimationController _tapCtrl;
-  double _pull = 0;
-  double _startPull = 0;
-  Offset _touchAt = const Offset(120, 100);
-  Alignment _pivot = Alignment.center;
 
   @override
   void initState() {
     super.initState();
-    _breathCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 3800))..repeat(reverse: true);
-    _springCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
-    _tapCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
-    _springCtrl.addListener(() {
-      final t = Curves.easeOutCubic.transform(1 - _springCtrl.value);
-      setState(() => _pull = _startPull * t);
-    });
+    _breathCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 3800))
+      ..repeat(reverse: true);
   }
 
   @override
   void dispose() {
     _breathCtrl.dispose();
-    _springCtrl.dispose();
-    _tapCtrl.dispose();
     super.dispose();
-  }
-
-  void _updateTouch(Offset local, Size box) {
-    final nx = (local.dx / box.width * 2 - 1).clamp(-1.0, 1.0);
-    final ny = (local.dy / box.height * 2 - 1).clamp(-1.0, 1.0);
-    _pivot = Alignment(nx, ny);
-    _touchAt = local;
   }
 
   @override
   Widget build(BuildContext context) {
     final catAsset = AssetManifest.v2CatAsset(widget.cat.breed, study: true);
+    final profile = CatPoseProfile.forCat(widget.cat.breed, pose: CatMeshPose.study);
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth;
@@ -634,6 +614,8 @@ class _StudySceneState extends State<_StudyScene> with TickerProviderStateMixin 
         final frameW = math.max(60.0, 145 * scale + 16);
         final frameH = math.max(116.0, 275 * scale + 18);
         final frameTop = dy + 1432.5 * scale - frameH / 2;
+        final leftFrameRect = Rect.fromLTWH(0, frameTop, frameW, frameH);
+        final rightFrameRect = Rect.fromLTWH(w - frameW, frameTop, frameW, frameH);
 
         return Stack(
           clipBehavior: Clip.hardEdge,
@@ -646,96 +628,44 @@ class _StudySceneState extends State<_StudyScene> with TickerProviderStateMixin 
                 errorBuilder: (_, __, ___) => const ColoredBox(color: AppTheme.risoNightTint),
               ),
             ),
-            Positioned(
-              left: 0,
-              top: frameTop,
-              width: frameW,
-              height: frameH,
-              child: const _AvatarFrame(label: '我', tint: AppTheme.risoPowderBlue),
-            ),
-            Positioned(
-              right: 0,
-              top: frameTop,
-              width: frameW,
-              height: frameH,
-              child: const _AvatarFrame(label: 'TA', tint: AppTheme.risoTerracotta),
-            ),
+            // 桌上趴猫：共用全身柔性网格（专注页幅度稍弱、无奖励、按轮廓校准触区）
             Positioned.fromRect(
+              key: const ValueKey('study-cat-layer'),
               rect: catRect,
-              child: LayoutBuilder(
-                builder: (context, catConstraints) {
-                  final box = Size(catConstraints.maxWidth, catConstraints.maxHeight);
-                  return GestureDetector(
-                    key: const ValueKey('study-cat-pet-zone'),
-                    behavior: HitTestBehavior.opaque,
-                    onTapDown: (d) => _updateTouch(d.localPosition, box),
-                    onTap: () {
-                      _tapCtrl.forward(from: 0);
-                      setState(() {});
-                    },
-                    onPanStart: (d) {
-                      _updateTouch(d.localPosition, box);
-                      _springCtrl.stop();
-                      _startPull = _pull;
-                    },
-                    onPanUpdate: (d) {
-                      _updateTouch(d.localPosition, box);
-                      // 形变原型：把触点横向位置映射成拉扯量，身体朝手指方向挤压并轻倾。
-                      final nx = (d.localPosition.dx / box.width * 2 - 1).clamp(-1.0, 1.0);
-                      setState(() => _pull = nx);
-                    },
-                    onPanEnd: (_) {
-                      _startPull = _pull;
-                      _springCtrl.forward(from: 0);
-                    },
-                    onPanCancel: () {
-                      _startPull = _pull;
-                      _springCtrl.forward(from: 0);
-                    },
-                    child: AnimatedBuilder(
-                      animation: Listenable.merge([_breathCtrl, _springCtrl, _tapCtrl]),
-                      builder: (context, child) {
-                        final breath = 1 + 0.008 * math.sin(_breathCtrl.value * math.pi);
-                        final tapT = _tapCtrl.value;
-                        final tapActive = _tapCtrl.isAnimating;
-                        final squash = tapActive ? 0.035 * math.sin(math.pi * tapT) : 0.0;
-                        final drag = _pull;
-                        final scaleX = breath * (1 + 0.045 * drag.abs() + squash * 0.45);
-                        final scaleY = breath * (1 - 0.035 * drag.abs() - squash);
-                        final tilt = drag * 0.035;
-                        return Transform.translate(
-                          offset: Offset(drag * 8, squash * 32),
-                          child: Transform(
-                            alignment: _pivot,
-                            transform: Matrix4.identity()
-                              ..setEntry(0, 0, scaleX)
-                              ..setEntry(1, 1, scaleY)
-                              ..rotateZ(tilt),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Image.asset(catAsset, fit: BoxFit.contain, filterQuality: FilterQuality.high),
-                          IgnorePointer(
-                            child: AnimatedBuilder(
-                              animation: Listenable.merge([_springCtrl, _tapCtrl]),
-                              builder: (context, _) {
-                                final active = _springCtrl.isAnimating || _tapCtrl.isAnimating || _pull.abs() > 0.01;
-                                if (!active) return const SizedBox.shrink();
-                                final t = _tapCtrl.isAnimating ? _tapCtrl.value : _springCtrl.value;
-                                return CustomPaint(painter: _BodyPetMarks(1 - t, _touchAt));
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+              child: InteractiveCatMesh(
+                assetPath: catAsset,
+                profile: profile,
+                hitZoneKey: const ValueKey('study-cat-pet-zone'),
+                amplitudeScale: _StudyScene.studyAmplitudeScale,
+                breathController: _breathCtrl,
+                breathScale: 0.008,
+                breathAlignment: Alignment.center,
+                isotropicBreath: true,
+                isOccluded: (localPos, _) {
+                  final screenPt = catRect.topLeft + localPos;
+                  return leftFrameRect.contains(screenPt) || rightFrameRect.contains(screenPt);
+                },
+                onPetGestureComplete: null,
+                marksBuilder: (context, snapshot, holding, markProgress) {
+                  if (!holding && snapshot.isAtRest) return null;
+                  final origin = Offset(
+                    snapshot.touchUv.dx * catRect.width,
+                    snapshot.touchUv.dy * catRect.height,
                   );
+                  final opacity = holding ? 0.78 : (1 - markProgress).clamp(0.0, 1.0);
+                  return _BodyPetMarks(opacity, origin);
                 },
               ),
+            ),
+            Positioned.fromRect(
+              key: const ValueKey('study-avatar-frame-left'),
+              rect: leftFrameRect,
+              child: const _AvatarFrame(label: '我', tint: AppTheme.risoPowderBlue),
+            ),
+            Positioned.fromRect(
+              key: const ValueKey('study-avatar-frame-right'),
+              rect: rightFrameRect,
+              child: const _AvatarFrame(label: 'TA', tint: AppTheme.risoTerracotta),
             ),
             const Positioned.fill(child: PaperGrain(opacity: 0.42)),
           ],
@@ -829,6 +759,7 @@ class _BodyPetMarks extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final o = opacity.clamp(0.0, 1.0);
+    if (o <= 0.02) return;
     final paint = Paint()
       ..color = AppTheme.risoPaper.withValues(alpha: o * 0.9)
       ..style = PaintingStyle.stroke
