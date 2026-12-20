@@ -1373,6 +1373,7 @@ class InteractiveCatMesh extends StatefulWidget {
     this.aliveRigSpec,
     this.aliveSeed,
     this.debugShowTouchIndicator = false,
+    this.debugImageProviderBuilder,
   });
 
   final String assetPath;
@@ -1393,6 +1394,10 @@ class InteractiveCatMesh extends StatefulWidget {
 
   /// Optional visible touch dot for demo capture harnesses (always false in production).
   final bool debugShowTouchIndicator;
+
+  /// Optional override used by tests to verify [ImageStreamListener] ownership & edge cases.
+  @visibleForTesting
+  final ImageProvider Function(String assetPath)? debugImageProviderBuilder;
 
   /// Fired at most once per completed (non-cancelled) gesture.
   /// `null` on Focus screen (no reward).
@@ -1601,58 +1606,72 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   }
 
   void _updateCachedImageInfo(ImageInfo? nextInfo) {
+    if (identical(_imageInfo, nextInfo)) return;
     final image = nextInfo?.image;
-    if (_imageInfo != null && image != null && _imageInfo!.isCloneOf(nextInfo!)) {
+    if (_imageInfo != null && nextInfo != null && _imageInfo!.isCloneOf(nextInfo)) {
       nextInfo.dispose();
       return;
     }
     _shader?.dispose();
+    _shader = null;
     final oldInfo = _imageInfo;
     _imageInfo = nextInfo;
     _image = image;
-    if (image == null) {
-      _shader = null;
-      _texCoords = null;
+    try {
+      if (image == null) {
+        _texCoords = null;
+        return;
+      }
+      _shader = ui.ImageShader(
+        image,
+        TileMode.clamp,
+        TileMode.clamp,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.high,
+      );
+      _texCoords = CatSoftMeshPainter.buildTexCoords(
+        image.width.toDouble(),
+        image.height.toDouble(),
+      );
+    } finally {
       oldInfo?.dispose();
-      return;
     }
-    _shader = ui.ImageShader(
-      image,
-      TileMode.clamp,
-      TileMode.clamp,
-      Matrix4.identity().storage,
-      filterQuality: FilterQuality.high,
-    );
-    _texCoords = CatSoftMeshPainter.buildTexCoords(
-      image.width.toDouble(),
-      image.height.toDouble(),
-    );
-    oldInfo?.dispose();
   }
 
   void _resolveImage() {
     if (_loadedAsset == widget.assetPath && _imageStream != null) return;
     _loadedAsset = widget.assetPath;
     _detachImageStream();
-    final provider = AssetImage(widget.assetPath);
+    final provider =
+        widget.debugImageProviderBuilder?.call(widget.assetPath) ?? AssetImage(widget.assetPath);
     final stream = provider.resolve(createLocalImageConfiguration(context));
+    var callingAddListener = true;
     final listener = ImageStreamListener(
       (info, synchronousCall) {
-        if (!mounted) return;
-        final cloned = info.clone();
+        if (!mounted || stream != _imageStream) {
+          info.dispose();
+          return;
+        }
+        // Take direct ownership of the clone transferred by ImageStreamCompleter.
         if (synchronousCall) {
-          _updateCachedImageInfo(cloned);
+          _updateCachedImageInfo(info);
         } else {
-          setState(() => _updateCachedImageInfo(cloned));
+          setState(() => _updateCachedImageInfo(info));
         }
       },
       onError: (_, __) {
-        if (mounted) setState(() => _updateCachedImageInfo(null));
+        if (!mounted || stream != _imageStream) return;
+        if (callingAddListener) {
+          _updateCachedImageInfo(null);
+        } else {
+          setState(() => _updateCachedImageInfo(null));
+        }
       },
     );
     _imageStream = stream;
     _imageListener = listener;
     stream.addListener(listener);
+    callingAddListener = false;
   }
 
   void _detachImageStream() {

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -728,4 +729,522 @@ void main() {
       }
     }
   });
+
+  group('ImageInfo & ImageStreamListener ownership leak regressions', () {
+    Future<ui.Image> makeTestImage() async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawRect(const Rect.fromLTWH(0, 0, 4, 4), Paint()..color = const Color(0xFFFFA040));
+      final pic = recorder.endRecording();
+      final img = await pic.toImage(4, 4);
+      pic.dispose();
+      return img;
+    }
+
+    int openHandleCount(ui.Image img) {
+      return img.debugGetOpenHandleStackTraces()?.length ?? -1;
+    }
+
+    testWidgets('CatOrangeRigAssets.debugLoadImageInfo owns callback clone without leaking on load, cancel, duplicate, or throw', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      final config = createLocalImageConfiguration(tester.element(find.byType(SizedBox)));
+
+      // 1. Normal async load: completer holds _currentImage (+1) and caller owns the callback clone (+1) => 3.
+      final img1 = await tester.runAsync(makeTestImage) as ui.Image;
+      addTearDown(img1.dispose);
+      expect(openHandleCount(img1), 1, reason: 'sanity check: single test handle open');
+      final c1 = _ManualCompleter();
+      late ImageInfo got1;
+      await tester.runAsync(() async {
+        final fut = CatOrangeRigAssets.debugLoadImageInfo(
+          'fake/1.png',
+          config,
+          providerBuilder: (_) => _ManualImageProvider('fake/1.png', c1),
+        );
+        c1.emit(ImageInfo(image: img1.clone(), debugLabel: '1'));
+        got1 = await fut;
+      });
+      expect(openHandleCount(img1), 3, reason: 'test(1) + completer(1) + caller(1) = 3 (no leaked listener param)');
+      got1.dispose();
+      // Removing the sole listener may trigger ImageStreamCompleter.maybeDispose(), so only 1 (test) or 2 (test+completer) remain.
+      expect(openHandleCount(img1), lessThanOrEqualTo(2), reason: 'disposing caller info leaves zero leaked listener handles');
+
+      // 2. Mid-flight cancel: callback disposes incoming clone immediately (only test + completer remain).
+      final img2 = await tester.runAsync(makeTestImage) as ui.Image;
+      addTearDown(img2.dispose);
+      final c2 = _ManualCompleter();
+      var cancel2 = false;
+      Object? err2;
+      await tester.runAsync(() async {
+        final fut = CatOrangeRigAssets.debugLoadImageInfo(
+          'fake/2.png',
+          config,
+          isCancelled: () => cancel2,
+          providerBuilder: (_) => _ManualImageProvider('fake/2.png', c2),
+        );
+        cancel2 = true;
+        c2.emit(ImageInfo(image: img2.clone(), debugLabel: '2'));
+        try {
+          await fut;
+        } catch (e) {
+          err2 = e;
+        }
+      });
+      expect(err2, isNotNull);
+      expect(openHandleCount(img2), 2, reason: 'cancelled callback must dispose its ImageInfo');
+
+      // 3. Pre-cancelled load never attaches a listener or resolves.
+      final c3 = _ManualCompleter();
+      Object? err3;
+      await tester.runAsync(() async {
+        try {
+          await CatOrangeRigAssets.debugLoadImageInfo(
+            'fake/3.png',
+            config,
+            isCancelled: () => true,
+            providerBuilder: (_) => _ManualImageProvider('fake/3.png', c3),
+          );
+        } catch (e) {
+          err3 = e;
+        }
+      });
+      expect(err3, isNotNull);
+      expect(c3.listenerCount, 0);
+
+      // 4. Duplicate onImage delivery (direct snapshot replay without setImage): second clone disposed immediately.
+      final img4 = await tester.runAsync(makeTestImage) as ui.Image;
+      addTearDown(img4.dispose);
+      final c4 = _ManualCompleter();
+      late ImageInfo got4;
+      await tester.runAsync(() async {
+        final fut = CatOrangeRigAssets.debugLoadImageInfo(
+          'fake/4.png',
+          config,
+          providerBuilder: (_) => _ManualImageProvider('fake/4.png', c4),
+        );
+        final snapshot = c4.snapshotListeners();
+        // ImageCache.putIfAbsent registers its own listener first; ours is the last listener.
+        final target = snapshot.last;
+        target.onImage(ImageInfo(image: img4.clone(), debugLabel: '4a'), false);
+        target.onImage(ImageInfo(image: img4.clone(), debugLabel: '4b'), false);
+        got4 = await fut;
+      });
+      expect(openHandleCount(img4), 2, reason: 'duplicate onImage delivery must dispose extra clone');
+      got4.dispose();
+      expect(openHandleCount(img4), 1);
+
+      // 5. Exception thrown by isCancelled still disposes incoming clone.
+      final img5 = await tester.runAsync(makeTestImage) as ui.Image;
+      addTearDown(img5.dispose);
+      final c5 = _ManualCompleter();
+      Object? err5;
+      await tester.runAsync(() async {
+        var calls = 0;
+        final fut = CatOrangeRigAssets.debugLoadImageInfo(
+          'fake/5.png',
+          config,
+          isCancelled: () {
+            calls++;
+            if (calls >= 2) throw StateError('boom');
+            return false;
+          },
+          providerBuilder: (_) => _ManualImageProvider('fake/5.png', c5),
+        );
+        c5.emit(ImageInfo(image: img5.clone(), debugLabel: '5'));
+        try {
+          await fut;
+        } catch (e) {
+          err5 = e;
+        }
+      });
+      expect(err5, isA<StateError>());
+      expect(openHandleCount(img5), 2, reason: 'throwing isCancelled must dispose incoming clone');
+    });
+
+    testWidgets('CatOrangeRigAssets.debugLoad releases all handles on normal dispose, cancel, and partial error with late completions', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      final config = createLocalImageConfiguration(tester.element(find.byType(SizedBox)));
+      final spec = CatOrangeRigSpec.home;
+      final allAssets = <String>[
+        spec.bodyAsset,
+        spec.leftEar.asset,
+        spec.rightEar.asset,
+        spec.tail.asset,
+        spec.leftEye.maskAsset,
+        spec.leftEye.coverAsset,
+        spec.leftEye.irisAsset,
+        spec.leftEye.pupilAsset,
+        spec.leftEye.lidAsset,
+        spec.rightEye.maskAsset,
+        spec.rightEye.coverAsset,
+        spec.rightEye.irisAsset,
+        spec.rightEye.pupilAsset,
+        spec.rightEye.lidAsset,
+        spec.elbowOccluderAsset!,
+      ];
+
+      // Scenario A: normal load + double dispose leaves 0 extra handles on every single texture.
+      final imagesA = <String, ui.Image>{};
+      final completersA = <String, _ManualCompleter>{};
+      late CatOrangeRigAssets loadedA;
+      await tester.runAsync(() async {
+        for (final a in allAssets) {
+          imagesA[a] = await makeTestImage();
+          completersA[a] = _ManualCompleter();
+        }
+        final fut = CatOrangeRigAssets.debugLoad(
+          spec,
+          config,
+          providerBuilder: (a) => _ManualImageProvider('A:$a', completersA[a]!),
+        );
+        for (final a in allAssets) {
+          completersA[a]!.emit(ImageInfo(image: imagesA[a]!.clone(), debugLabel: a));
+        }
+        loadedA = await fut;
+      });
+      for (final a in allAssets) {
+        expect(openHandleCount(imagesA[a]!), 3, reason: 'test(1)+completer(1)+rig(1) for $a');
+      }
+      loadedA.dispose();
+      loadedA.dispose(); // idempotent second call
+      for (final a in allAssets) {
+        expect(openHandleCount(imagesA[a]!), 2, reason: 'after rig dispose, only test(1)+completer(1) remain for $a');
+        imagesA[a]!.dispose();
+      }
+
+      // Scenario B: partial error (asset #2 fails) after #0,#1 resolved and while #3..#14 resolve LATE.
+      final imagesB = <String, ui.Image>{};
+      final completersB = <String, _ManualCompleter>{};
+      Object? errB;
+      await tester.runAsync(() async {
+        for (final a in allAssets) {
+          imagesB[a] = await makeTestImage();
+          completersB[a] = _ManualCompleter();
+        }
+        final fut = CatOrangeRigAssets.debugLoad(
+          spec,
+          config,
+          providerBuilder: (a) => _ManualImageProvider('B:$a', completersB[a]!),
+        );
+        completersB[allAssets[0]]!.emit(ImageInfo(image: imagesB[allAssets[0]]!.clone()));
+        completersB[allAssets[1]]!.emit(ImageInfo(image: imagesB[allAssets[1]]!.clone()));
+        completersB[allAssets[2]]!.emitError(StateError('decode failed'));
+        try {
+          await fut;
+        } catch (e) {
+          errB = e;
+        }
+        // Late arrivals for the remaining in-flight assets after load() already rejected!
+        for (var i = 3; i < allAssets.length; i++) {
+          final a = allAssets[i];
+          completersB[a]!.emit(ImageInfo(image: imagesB[a]!.clone()));
+        }
+        await Future<void>.delayed(Duration.zero);
+      });
+      expect(errB, isA<StateError>());
+      for (var i = 0; i < allAssets.length; i++) {
+        final a = allAssets[i];
+        final expected = i == 2 ? 1 : 2; // asset #2 errored (no _currentImage), others have test(1)+completer(1)
+        expect(
+          openHandleCount(imagesB[a]!),
+          expected,
+          reason: 'partial error + late completion must leave 0 leaked handles for $a',
+        );
+        imagesB[a]!.dispose();
+      }
+
+      // Scenario C: mid-flight cancel after half loaded, rest resolve after cancel.
+      final imagesC = <String, ui.Image>{};
+      final completersC = <String, _ManualCompleter>{};
+      var cancelledC = false;
+      Object? errC;
+      await tester.runAsync(() async {
+        for (final a in allAssets) {
+          imagesC[a] = await makeTestImage();
+          completersC[a] = _ManualCompleter();
+        }
+        final fut = CatOrangeRigAssets.debugLoad(
+          spec,
+          config,
+          isCancelled: () => cancelledC,
+          providerBuilder: (a) => _ManualImageProvider('C:$a', completersC[a]!),
+        );
+        for (var i = 0; i < 6; i++) {
+          final a = allAssets[i];
+          completersC[a]!.emit(ImageInfo(image: imagesC[a]!.clone()));
+        }
+        cancelledC = true;
+        for (var i = 6; i < allAssets.length; i++) {
+          final a = allAssets[i];
+          completersC[a]!.emit(ImageInfo(image: imagesC[a]!.clone()));
+        }
+        try {
+          await fut;
+        } catch (e) {
+          errC = e;
+        }
+        await Future<void>.delayed(Duration.zero);
+      });
+      expect(errC, isNotNull);
+      for (final a in allAssets) {
+        expect(
+          openHandleCount(imagesC[a]!),
+          2,
+          reason: 'mid-flight cancel must leave only test(1)+completer(1) for $a',
+        );
+        imagesC[a]!.dispose();
+      }
+    });
+
+    testWidgets('InteractiveCatMesh._resolveImage leaks 0 handles across sync/async, duplicate, cache clear, stale stream, and unmount', (tester) async {
+      late ui.Image imgA;
+      late ui.Image imgB;
+      late ui.Image imgC;
+      await tester.runAsync(() async {
+        imgA = await makeTestImage();
+        imgB = await makeTestImage();
+        imgC = await makeTestImage();
+      });
+      addTearDown(() {
+        imgA.dispose();
+        imgB.dispose();
+        imgC.dispose();
+      });
+
+      const pathA = 'assets/images/v2/cats/cat_calico_home.png';
+      const pathB = 'assets/images/v2/cats/cat_ragdoll_home.png';
+      const pathC = 'assets/images/v2/cats/cat_siamese_home.png';
+      final compA = _ManualCompleter();
+      final compB = _ManualCompleter();
+      final compC = _ManualCompleter();
+      final providers = <String, _ManualCompleter>{
+        pathA: compA,
+        pathB: compB,
+        pathC: compC,
+      };
+
+      Widget buildMesh(String assetPath) => MaterialApp(
+            home: SizedBox(
+              width: 200,
+              height: 200,
+              child: InteractiveCatMesh(
+                hitZoneKey: const ValueKey('owned-mesh-hit'),
+                assetPath: assetPath,
+                profile: CatPoseProfile.forCat('calico', pose: CatMeshPose.home),
+                debugImageProviderBuilder: (p) => _ManualImageProvider(p, providers[p]!),
+              ),
+            ),
+          );
+
+      // 1. Mount A and deliver asynchronously; verify exact +1 owned handle (test+completer+widget=3).
+      await tester.pumpWidget(buildMesh(pathA));
+      final staleAListeners = compA.snapshotListeners();
+      compA.emit(ImageInfo(image: imgA.clone(), debugLabel: 'a1'));
+      await tester.pump();
+      expect(openHandleCount(imgA), 3, reason: 'async delivery must own callback clone directly (no leak)');
+
+      // 2. Cache eviction while mounted must keep A alive & undisposed.
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      await tester.pump();
+      expect(openHandleCount(imgA), 3);
+      expect(tester.takeException(), isNull);
+
+      // 3. Duplicate delivery (distinct clone of same image A) is disposed immediately.
+      compA.emit(ImageInfo(image: imgA.clone(), debugLabel: 'a1'));
+      await tester.pump();
+      expect(openHandleCount(imgA), 3, reason: 'duplicate clone must be disposed without leak');
+
+      // 4. Switch A -> B; A's handle released (and ImageStreamCompleter auto-disposes its _currentImage), stale A callback & error ignored + disposed.
+      await tester.pumpWidget(buildMesh(pathB));
+      compB.emit(ImageInfo(image: imgB.clone(), debugLabel: 'b1'));
+      await tester.pump();
+      expect(openHandleCount(imgA), 1, reason: 'switching away from A must release A and drop completer image');
+      expect(openHandleCount(imgB), 3, reason: 'B must hold exactly 1 handle');
+
+      // Stale snapshot callback on A arriving after switch must dispose its clone and leave B intact!
+      // ImageCache.putIfAbsent registers its own listener first; ours is the last listener.
+      final staleAListener = staleAListeners.last;
+      staleAListener.onImage(ImageInfo(image: imgA.clone(), debugLabel: 'a-stale'), false);
+      staleAListener.onError?.call(StateError('stale error'), StackTrace.empty);
+      await tester.pump();
+      expect(openHandleCount(imgA), 1, reason: 'stale stream onImage must dispose its clone');
+      expect(openHandleCount(imgB), 3, reason: 'stale stream onError must not clear active B');
+
+      // 5. Switch B -> C where C delivers synchronously, then unmount and deliver late C clone.
+      compC.setCachedImage(ImageInfo(image: imgC.clone(), debugLabel: 'c-sync'));
+      await tester.pumpWidget(buildMesh(pathC));
+      final staleCListeners = compC.snapshotListeners();
+      await tester.pump();
+      // B was not evicted from ImageCache yet, so test(1)+cache/completer(1)=2 (widget handle released: 3->2).
+      expect(openHandleCount(imgB), 2, reason: 'switching away from B must release widget handle');
+      // Note: compC retains 1 internal _cachedImage handle (baseline 2), plus widget's 1 owned handle => 3.
+      expect(openHandleCount(imgC), 3, reason: 'sync delivery must own callback clone directly');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(openHandleCount(imgC), 2, reason: 'unmount must dispose owned C handle');
+
+      // Late delivery after unmount must immediately dispose the clone.
+      final staleCListener = staleCListeners.last;
+      staleCListener.onImage(ImageInfo(image: imgC.clone(), debugLabel: 'c-after-unmount'), false);
+      await tester.pump();
+      expect(openHandleCount(imgC), 2, reason: 'post-unmount callback must dispose its clone');
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      tester.binding.scheduleFrame();
+      await tester.pump();
+      expect(openHandleCount(imgB), 1, reason: 'evicting cache drops remaining completer handle for B');
+      compC.disposeCachedImage();
+      expect(openHandleCount(imgC), 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('repeated mount -> cache clear -> switch -> unmount cycles leak 0 ImageInfo allocations', (tester) async {
+      final liveInfos = <int, String>{};
+      void onAllocation(ObjectEvent event) {
+        if (event.object is! ImageInfo) return;
+        final id = identityHashCode(event.object);
+        if (event is ObjectCreated) {
+          liveInfos[id] = '${event.object}';
+        } else if (event is ObjectDisposed) {
+          liveInfos.remove(id);
+        }
+      }
+
+      if (kFlutterMemoryAllocationsEnabled) {
+        FlutterMemoryAllocations.instance.addListener(onAllocation);
+        addTearDown(() => FlutterMemoryAllocations.instance.removeListener(onAllocation));
+      }
+
+      Future<void> waitForRig(InteractiveCatMeshState s, int expected) async {
+        for (var i = 0; i < 60; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+          await tester.pump();
+          if (s.hasAliveAssets && s.aliveOwnedInfoCount == expected) return;
+        }
+      }
+
+      for (var cycle = 0; cycle < 2; cycle++) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SizedBox(
+              width: 240,
+              height: 240,
+              child: InteractiveCatMesh(
+                hitZoneKey: const ValueKey('cycle-hit'),
+                assetPath: 'assets/images/v2/cats/cat_orange_home.png',
+                profile: CatPoseProfile.forCat('orange', pose: CatMeshPose.home),
+                aliveRigSpec: CatOrangeRigSpec.home,
+                aliveSeed: 7 + cycle,
+              ),
+            ),
+          ),
+        );
+        final s = tester.state<InteractiveCatMeshState>(find.byType(InteractiveCatMesh));
+        await waitForRig(s, 15);
+        expect(s.hasOwnedBaseImageInfo, isTrue);
+        expect(s.aliveOwnedInfoCount, 15);
+
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+        await tester.pump(const Duration(milliseconds: 40));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SizedBox(
+              width: 240,
+              height: 240,
+              child: InteractiveCatMesh(
+                hitZoneKey: const ValueKey('cycle-hit'),
+                assetPath: 'assets/images/v2/cats/cat_orange_study.png',
+                profile: CatPoseProfile.forCat('orange', pose: CatMeshPose.study),
+                aliveRigSpec: CatOrangeRigSpec.study,
+                aliveSeed: 7 + cycle,
+              ),
+            ),
+          ),
+        );
+        await waitForRig(s, 14);
+        expect(s.aliveOwnedInfoCount, 14);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+        // ImageCacheBase.dispose defers handle.dispose() to a post-frame callback.
+        tester.binding.scheduleFrame();
+        await tester.pump();
+      }
+
+      if (kFlutterMemoryAllocationsEnabled) {
+        expect(
+          liveInfos,
+          isEmpty,
+          reason: 'all ImageInfo objects created across mount/evict/switch/unmount must be disposed (leaked: ${liveInfos.length}: ${liveInfos.values.toList()})',
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
+
+class _ManualCompleter extends ImageStreamCompleter {
+  final List<ImageStreamListener> _captured = <ImageStreamListener>[];
+  ImageInfo? _cachedImage;
+
+  int get listenerCount => _captured.length;
+
+  void setCachedImage(ImageInfo info) {
+    _cachedImage?.dispose();
+    _cachedImage = info;
+  }
+
+  void disposeCachedImage() {
+    _cachedImage?.dispose();
+    _cachedImage = null;
+  }
+
+  @override
+  void addListener(ImageStreamListener listener) {
+    _captured.add(listener);
+    if (_cachedImage != null) {
+      listener.onImage(_cachedImage!.clone(), true);
+    }
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(ImageStreamListener listener) {
+    _captured.remove(listener);
+    super.removeListener(listener);
+  }
+
+  List<ImageStreamListener> snapshotListeners() => List<ImageStreamListener>.of(_captured);
+
+  void emit(ImageInfo info) {
+    setImage(info);
+  }
+
+  void emitError(Object exception) {
+    reportError(
+      context: ErrorDescription('test image error'),
+      exception: exception,
+      stack: StackTrace.empty,
+      silent: true,
+    );
+  }
+}
+
+class _ManualImageProvider extends ImageProvider<String> {
+  const _ManualImageProvider(this.keyName, this.completer);
+
+  final String keyName;
+  final _ManualCompleter completer;
+
+  @override
+  Future<String> obtainKey(ImageConfiguration configuration) => SynchronousFuture<String>(keyName);
+
+  @override
+  ImageStreamCompleter loadImage(String key, ImageDecoderCallback decode) => completer;
 }
