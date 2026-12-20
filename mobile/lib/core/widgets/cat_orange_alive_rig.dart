@@ -35,6 +35,8 @@ class CatOrangeEyeSpec {
     required this.lashWidth,
     required this.maxGazeX,
     required this.maxGazeY,
+    required this.maskPoly,
+    required this.coverPoly,
   });
 
   final String maskAsset;
@@ -58,6 +60,12 @@ class CatOrangeEyeSpec {
   final double lashWidth;
   final double maxGazeX;
   final double maxGazeY;
+
+  /// Normalized `[0..1]×[0..1]` convex-hull contour for eye opening (`clipPath`, zero `saveLayer`).
+  final List<Offset> maskPoly;
+
+  /// Normalized `[0..1]×[0..1]` expanded contour for eyelid fur coverage (`clipPath`, zero `saveLayer`).
+  final List<Offset> coverPoly;
 }
 
 /// Crop rect and joint pivot in 1024×1024 master sprite coordinates.
@@ -144,24 +152,24 @@ class CatOrangeRigSpec {
     bodyAsset: '${_dir}home_body.png',
     leftEar: CatOrangePartSpec(
       asset: '${_dir}home_ear_left.png',
-      box: Rect.fromLTRB(88, 60, 257, 297),
+      box: Rect.fromLTRB(101, 61, 253, 269),
       pivot: Offset(186, 204),
     ),
     rightEar: CatOrangePartSpec(
       asset: '${_dir}home_ear_right.png',
-      box: Rect.fromLTRB(384, 60, 569, 297),
+      box: Rect.fromLTRB(393, 62, 561, 269),
       pivot: Offset(456, 204),
     ),
     tail: CatOrangePartSpec(
       asset: '${_dir}home_tail.png',
-      box: Rect.fromLTRB(588, 711, 1007, 954),
+      box: Rect.fromLTRB(595, 711, 1010, 954),
       pivot: Offset(936, 736),
     ),
     tailMode: CatOrangeTailMode.curledHome,
     tailMid: Offset(820, 845),
     tailTip: Offset(642, 855),
     elbowOccluderAsset: '${_dir}home_elbow_occluder.png',
-    elbowOccluderBox: Rect.fromLTRB(549, 715, 649, 941),
+    elbowOccluderBox: Rect.fromLTRB(545, 713, 644, 942),
     leftEye: CatOrangeEyeSpec(
       maskAsset: '${_dir}home_eye_left_mask.png',
       coverAsset: '${_dir}home_eye_left_cover.png',
@@ -184,6 +192,26 @@ class CatOrangeRigSpec {
       lashWidth: 4.2,
       maxGazeX: 9.0,
       maxGazeY: 5.2,
+      maskPoly: [
+        Offset(0.2095, 0.5132), Offset(0.2095, 0.3289), Offset(0.219, 0.3026),
+        Offset(0.2667, 0.2368), Offset(0.3143, 0.2105), Offset(0.4095, 0.1842),
+        Offset(0.4952, 0.1842), Offset(0.6286, 0.2368), Offset(0.6952, 0.2763),
+        Offset(0.7333, 0.3158), Offset(0.7714, 0.3684), Offset(0.8, 0.4211),
+        Offset(0.8286, 0.5), Offset(0.8286, 0.6053), Offset(0.7905, 0.7105),
+        Offset(0.7429, 0.7763), Offset(0.6762, 0.8289), Offset(0.6476, 0.8421),
+        Offset(0.6, 0.8553), Offset(0.5238, 0.8553), Offset(0.4762, 0.8421),
+        Offset(0.4381, 0.8289), Offset(0.4095, 0.8158), Offset(0.3524, 0.7763),
+      ],
+      coverPoly: [
+        Offset(0.1905, 0.5658), Offset(0.1905, 0.2763), Offset(0.2, 0.25),
+        Offset(0.2476, 0.1842), Offset(0.2952, 0.1579), Offset(0.3905, 0.1316),
+        Offset(0.5143, 0.1316), Offset(0.6476, 0.1842), Offset(0.7143, 0.2237),
+        Offset(0.7524, 0.2632), Offset(0.7905, 0.3158), Offset(0.819, 0.3684),
+        Offset(0.8476, 0.4474), Offset(0.8476, 0.6579), Offset(0.8095, 0.7632),
+        Offset(0.7619, 0.8289), Offset(0.6952, 0.8816), Offset(0.6667, 0.8947),
+        Offset(0.619, 0.9079), Offset(0.5048, 0.9079), Offset(0.4571, 0.8947),
+        Offset(0.419, 0.8816), Offset(0.3905, 0.8684), Offset(0.3333, 0.8289),
+      ],
     ),
     rightEye: CatOrangeEyeSpec(
       maskAsset: '${_dir}home_eye_right_mask.png',
@@ -207,6 +235,26 @@ class CatOrangeRigSpec {
       lashWidth: 4.2,
       maxGazeX: 8.5,
       maxGazeY: 5.0,
+      maskPoly: [
+        Offset(0.4688, 0.8514), Offset(0.3854, 0.8378), Offset(0.3542, 0.8243),
+        Offset(0.2917, 0.7838), Offset(0.2292, 0.7027), Offset(0.2083, 0.6486),
+        Offset(0.1979, 0.6081), Offset(0.1979, 0.5405), Offset(0.25, 0.4054),
+        Offset(0.3333, 0.2973), Offset(0.3958, 0.2432), Offset(0.5625, 0.1892),
+        Offset(0.6562, 0.1892), Offset(0.6979, 0.2027), Offset(0.7604, 0.2297),
+        Offset(0.7917, 0.2703), Offset(0.8125, 0.3243), Offset(0.8229, 0.3784),
+        Offset(0.8229, 0.4459), Offset(0.8125, 0.5135), Offset(0.8021, 0.5541),
+        Offset(0.7708, 0.6351), Offset(0.6771, 0.7568), Offset(0.6458, 0.7838),
+      ],
+      coverPoly: [
+        Offset(0.1771, 0.6622), Offset(0.1771, 0.4865), Offset(0.2292, 0.3514),
+        Offset(0.3125, 0.2432), Offset(0.375, 0.1892), Offset(0.5417, 0.1351),
+        Offset(0.6771, 0.1351), Offset(0.7188, 0.1486), Offset(0.7812, 0.1757),
+        Offset(0.8125, 0.2162), Offset(0.8333, 0.2703), Offset(0.8438, 0.3243),
+        Offset(0.8333, 0.5676), Offset(0.8229, 0.6081), Offset(0.7917, 0.6892),
+        Offset(0.6979, 0.8108), Offset(0.6667, 0.8378), Offset(0.625, 0.8649),
+        Offset(0.5625, 0.8919), Offset(0.4896, 0.9054), Offset(0.4479, 0.9054),
+        Offset(0.3646, 0.8919), Offset(0.3333, 0.8784), Offset(0.2708, 0.8378),
+      ],
     ),
     headPivot: Offset(340, 505),
     headAreaTopCutY: 475,
@@ -231,17 +279,17 @@ class CatOrangeRigSpec {
     bodyAsset: '${_dir}study_body.png',
     leftEar: CatOrangePartSpec(
       asset: '${_dir}study_ear_left.png',
-      box: Rect.fromLTRB(118, 124, 249, 289),
+      box: Rect.fromLTRB(121, 119, 250, 286),
       pivot: Offset(188, 226),
     ),
     rightEar: CatOrangePartSpec(
       asset: '${_dir}study_ear_right.png',
-      box: Rect.fromLTRB(322, 110, 453, 287),
+      box: Rect.fromLTRB(324, 106, 451, 286),
       pivot: Offset(376, 218),
     ),
     tail: CatOrangePartSpec(
       asset: '${_dir}study_tail.png',
-      box: Rect.fromLTRB(666, 508, 1024, 876),
+      box: Rect.fromLTRB(676, 504, 1009, 859),
       pivot: Offset(908, 560),
     ),
     tailMode: CatOrangeTailMode.drapedStudy,
@@ -269,6 +317,26 @@ class CatOrangeRigSpec {
       lashWidth: 3.0,
       maxGazeX: 5.8,
       maxGazeY: 3.4,
+      maskPoly: [
+        Offset(0.1884, 0.5192), Offset(0.1884, 0.4038), Offset(0.2174, 0.3269),
+        Offset(0.2319, 0.3077), Offset(0.2754, 0.2692), Offset(0.3478, 0.2308),
+        Offset(0.4638, 0.2308), Offset(0.6232, 0.2692), Offset(0.6812, 0.3077),
+        Offset(0.7246, 0.3462), Offset(0.7971, 0.4423), Offset(0.8261, 0.5192),
+        Offset(0.8261, 0.6154), Offset(0.8116, 0.6538), Offset(0.7826, 0.7115),
+        Offset(0.7536, 0.75), Offset(0.7101, 0.7885), Offset(0.6522, 0.8269),
+        Offset(0.5797, 0.8462), Offset(0.5217, 0.8462), Offset(0.4203, 0.8269),
+        Offset(0.3623, 0.7885), Offset(0.3188, 0.75), Offset(0.2319, 0.6346),
+      ],
+      coverPoly: [
+        Offset(0.3188, 0.1538), Offset(0.4928, 0.1538), Offset(0.6522, 0.1923),
+        Offset(0.7101, 0.2308), Offset(0.7536, 0.2692), Offset(0.8261, 0.3654),
+        Offset(0.8551, 0.4423), Offset(0.8551, 0.6923), Offset(0.8406, 0.7308),
+        Offset(0.8116, 0.7885), Offset(0.7826, 0.8269), Offset(0.7391, 0.8654),
+        Offset(0.6812, 0.9038), Offset(0.6087, 0.9231), Offset(0.4928, 0.9231),
+        Offset(0.3913, 0.9038), Offset(0.3333, 0.8654), Offset(0.2899, 0.8269),
+        Offset(0.2029, 0.7115), Offset(0.1594, 0.5962), Offset(0.1594, 0.3269),
+        Offset(0.1884, 0.25), Offset(0.2029, 0.2308), Offset(0.2464, 0.1923),
+      ],
     ),
     rightEye: CatOrangeEyeSpec(
       maskAsset: '${_dir}study_eye_right_mask.png',
@@ -292,6 +360,24 @@ class CatOrangeRigSpec {
       lashWidth: 3.0,
       maxGazeX: 5.4,
       maxGazeY: 3.2,
+      maskPoly: [
+        Offset(0.4062, 0.2692), Offset(0.5938, 0.1923), Offset(0.6719, 0.1923),
+        Offset(0.7344, 0.2115), Offset(0.8281, 0.3269), Offset(0.8438, 0.3846),
+        Offset(0.8438, 0.4808), Offset(0.8281, 0.5385), Offset(0.7969, 0.6154),
+        Offset(0.6875, 0.75), Offset(0.625, 0.7885), Offset(0.5781, 0.8077),
+        Offset(0.4062, 0.8077), Offset(0.3594, 0.7885), Offset(0.3281, 0.7692),
+        Offset(0.25, 0.6731), Offset(0.2344, 0.6346), Offset(0.2344, 0.5192),
+        Offset(0.2656, 0.4423),
+      ],
+      coverPoly: [
+        Offset(0.2031, 0.7115), Offset(0.2031, 0.4423), Offset(0.2344, 0.3654),
+        Offset(0.375, 0.1923), Offset(0.5625, 0.1154), Offset(0.7031, 0.1154),
+        Offset(0.7656, 0.1346), Offset(0.8594, 0.25), Offset(0.875, 0.3077),
+        Offset(0.875, 0.5577), Offset(0.8594, 0.6154), Offset(0.8281, 0.6923),
+        Offset(0.7188, 0.8269), Offset(0.6562, 0.8654), Offset(0.6094, 0.8846),
+        Offset(0.375, 0.8846), Offset(0.3281, 0.8654), Offset(0.2969, 0.8462),
+        Offset(0.2188, 0.75),
+      ],
     ),
     headPivot: Offset(296, 428),
     headAreaTopCutY: 410,
@@ -412,9 +498,10 @@ class CatOrangeAliveSimulation {
   // Pointer context.
   bool _holding = false;
   Offset _touchUv = const Offset(0.34, 0.34);
-  /// Tracks pointer motion speed so quick left-right glides keep eyes wide open
-  /// following the finger, while steady sustained petting melts into happy squint + nuzzle.
+  /// Time-normalized pointer speed (`uv / second`) so 60Hz, 120Hz, and frame jitter
+  /// share one consistent glide-vs-steady threshold.
   double _pointerSpeedSmoothed = 0.0;
+  double _timeSinceMove = 0.0;
   double _steadyHoldDuration = 0.0;
   CatPetRegion _region = CatPetRegion.none;
   double _gazeLinger = 0.0;
@@ -422,6 +509,10 @@ class CatOrangeAliveSimulation {
   double _nuzzleHoldAfterglow = 0.0;
   double _lastNuzzleDirX = 1.0;
   double _lastNuzzleDirY = -0.3;
+
+  /// Gliding faster than this (in normalized `uv / s`) keeps eyes wide open following the hand;
+  /// resting or gentle micro-rubbing below it builds toward happy squint and active nuzzle.
+  static const double glideSpeedThresholdUvPerSec = 0.045;
 
   // Blink state machine.
   double _nextBlinkIn = 2.0;
@@ -487,10 +578,14 @@ class CatOrangeAliveSimulation {
   }
 
   /// Notifies the rig of active pointer contact (touch takes priority over idle!).
+  ///
+  /// Pass [dtSeconds] when the caller has an event timestamp delta; otherwise
+  /// elapsed simulation time since the previous move event is used.
   void setTouch({
     required bool holding,
     required Offset touchUv,
     required CatPetRegion region,
+    double? dtSeconds,
   }) {
     final wasHolding = _holding;
     final prevUv = _touchUv;
@@ -502,6 +597,7 @@ class CatOrangeAliveSimulation {
       if (!wasHolding) {
         _steadyHoldDuration = 0.0;
         _pointerSpeedSmoothed = 0.0;
+        _timeSinceMove = 0.0;
         // Cancel any idle glance immediately so gaze snaps naturally to the hand.
         _idleGlanceRemain = 0.0;
         // Interrupt idle blink softly unless almost finished.
@@ -510,7 +606,12 @@ class CatOrangeAliveSimulation {
         }
       } else {
         final stepDist = (_touchUv - prevUv).distance;
-        _pointerSpeedSmoothed = _pointerSpeedSmoothed * 0.72 + stepDist * 0.28;
+        final rawDt = dtSeconds ?? (_timeSinceMove > 0.0005 ? _timeSinceMove : 1 / 60);
+        final moveDt = rawDt.clamp(1 / 240, 0.08);
+        _timeSinceMove = 0.0;
+        final instSpeed = stepDist / moveDt; // normalized uv / s
+        final alpha = 1.0 - math.exp(-8.5 * moveDt);
+        _pointerSpeedSmoothed = _pointerSpeedSmoothed + (instSpeed - _pointerSpeedSmoothed) * alpha;
       }
       _lastTouchGaze = _computeGazeToward(_touchUv);
       _gazeLinger = 0.48;
@@ -531,6 +632,7 @@ class CatOrangeAliveSimulation {
     } else if (wasHolding) {
       _steadyHoldDuration = 0.0;
       _pointerSpeedSmoothed = 0.0;
+      _timeSinceMove = 0.0;
       if (_nuzzleStrength > 0.22) {
         // Brief warm follow-through settle after sustained petting.
         _nuzzleHoldAfterglow = 0.20;
@@ -559,6 +661,9 @@ class CatOrangeAliveSimulation {
     return Offset(dx, dy);
   }
 
+  @visibleForTesting
+  double get pointerSpeedUvPerSec => _pointerSpeedSmoothed;
+
   bool get isNuzzling => _holding && _steadyHoldDuration >= 0.45 && _nuzzleStrength > 0.18;
 
   /// Advances the alive rig simulation by [dtSeconds].
@@ -566,13 +671,17 @@ class CatOrangeAliveSimulation {
     final dt = dtSeconds.clamp(1 / 240, 0.033);
     _elapsed += dt;
     if (_holding) {
-      // Decay speed slightly between move events.
-      _pointerSpeedSmoothed *= math.exp(-5.0 * dt);
+      _timeSinceMove += dt;
+      // Decay speed only after pointer stops emitting move events so active glides
+      // report true normalized `uv / s` identically across 60Hz and 120Hz displays.
+      if (_timeSinceMove > 0.04) {
+        _pointerSpeedSmoothed *= math.exp(-8.0 * dt);
+      }
       // Only accumulate steady petting toward nuzzle when resting or rubbing gently.
-      if (_pointerSpeedSmoothed < 0.0028) {
+      if (_pointerSpeedSmoothed < glideSpeedThresholdUvPerSec) {
         _steadyHoldDuration += dt;
       } else {
-        _steadyHoldDuration = math.max(0.0, _steadyHoldDuration - dt * 0.65);
+        _steadyHoldDuration = math.max(0.0, _steadyHoldDuration - dt * 0.85);
       }
     } else if (_gazeLinger > 0.0) {
       _gazeLinger = math.max(0.0, _gazeLinger - dt);
@@ -877,9 +986,19 @@ class CatOrangeEyeAssets {
   final ui.Image lid;
 }
 
+class _RigLoadCancelled implements Exception {
+  const _RigLoadCancelled();
+}
+
+/// Decoded GPU image bundle for one orange cat pose (`home` or `study`).
+///
+/// Owns an independent [ImageInfo.clone] for every texture so global
+/// `imageCache.evict()` / `imageCache.clear()` can never invalidate textures
+/// currently in use, and releases all owned handles deterministically on [dispose].
 class CatOrangeRigAssets {
   CatOrangeRigAssets({
     required this.spec,
+    required List<ImageInfo> ownedInfos,
     required this.body,
     required this.bodyShader,
     required this.bodyTexCoords,
@@ -890,9 +1009,10 @@ class CatOrangeRigAssets {
     required this.leftEye,
     required this.rightEye,
     this.elbowOccluder,
-  });
+  }) : _ownedInfos = ownedInfos;
 
   final CatOrangeRigSpec spec;
+  final List<ImageInfo> _ownedInfos;
   final ui.Image body;
   final ui.ImageShader bodyShader;
   final Float32List bodyTexCoords;
@@ -903,20 +1023,45 @@ class CatOrangeRigAssets {
   final CatOrangeEyeAssets leftEye;
   final CatOrangeEyeAssets rightEye;
   final ui.Image? elbowOccluder;
+  bool _disposed = false;
+
+  int get ownedInfoCount => _ownedInfos.length;
+
+  @visibleForTesting
+  bool get isDisposed => _disposed;
 
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     bodyShader.dispose();
     tailShader.dispose();
+    for (final info in _ownedInfos) {
+      info.dispose();
+    }
+    _ownedInfos.clear();
   }
 
-  static Future<ui.Image> _loadImage(String asset, ImageConfiguration config) {
-    final completer = Completer<ui.Image>();
+  /// Resolves [asset] and returns a freshly **cloned** [ImageInfo] owned by the caller.
+  ///
+  /// Per Flutter's [ImageStreamListener] contract, listeners do not own the incoming
+  /// `info` parameter; cloning keeps the underlying `ui.Image` alive across cache eviction.
+  static Future<ImageInfo> _loadImageInfo(
+    String asset,
+    ImageConfiguration config, {
+    bool Function()? isCancelled,
+  }) {
+    final completer = Completer<ImageInfo>();
     final stream = AssetImage(asset).resolve(config);
     late ImageStreamListener listener;
     listener = ImageStreamListener(
       (info, _) {
         stream.removeListener(listener);
-        if (!completer.isCompleted) completer.complete(info.image);
+        if (completer.isCompleted) return;
+        if (isCancelled?.call() ?? false) {
+          completer.completeError(const _RigLoadCancelled());
+          return;
+        }
+        completer.complete(info.clone());
       },
       onError: (err, st) {
         stream.removeListener(listener);
@@ -929,15 +1074,34 @@ class CatOrangeRigAssets {
 
   static Future<CatOrangeRigAssets> load(
     CatOrangeRigSpec spec,
-    ImageConfiguration config,
-  ) async {
+    ImageConfiguration config, {
+    bool Function()? isCancelled,
+  }) async {
+    final owned = <ImageInfo>[];
+    void disposeOwned() {
+      for (final info in owned) {
+        info.dispose();
+      }
+      owned.clear();
+    }
+
+    Future<ui.Image> loadTracked(String asset) async {
+      final info = await _loadImageInfo(asset, config, isCancelled: isCancelled);
+      if (isCancelled?.call() ?? false) {
+        info.dispose();
+        throw const _RigLoadCancelled();
+      }
+      owned.add(info);
+      return info.image;
+    }
+
     Future<CatOrangeEyeAssets> loadEye(CatOrangeEyeSpec e) async {
       final imgs = await Future.wait([
-        _loadImage(e.maskAsset, config),
-        _loadImage(e.coverAsset, config),
-        _loadImage(e.irisAsset, config),
-        _loadImage(e.pupilAsset, config),
-        _loadImage(e.lidAsset, config),
+        loadTracked(e.maskAsset),
+        loadTracked(e.coverAsset),
+        loadTracked(e.irisAsset),
+        loadTracked(e.pupilAsset),
+        loadTracked(e.lidAsset),
       ]);
       return CatOrangeEyeAssets(
         mask: imgs[0],
@@ -948,55 +1112,66 @@ class CatOrangeRigAssets {
       );
     }
 
-    final results = await Future.wait([
-      _loadImage(spec.bodyAsset, config),
-      _loadImage(spec.leftEar.asset, config),
-      _loadImage(spec.rightEar.asset, config),
-      _loadImage(spec.tail.asset, config),
-      loadEye(spec.leftEye),
-      loadEye(spec.rightEye),
-      if (spec.elbowOccluderAsset != null) _loadImage(spec.elbowOccluderAsset!, config),
-    ]);
+    try {
+      final results = await Future.wait([
+        loadTracked(spec.bodyAsset),
+        loadTracked(spec.leftEar.asset),
+        loadTracked(spec.rightEar.asset),
+        loadTracked(spec.tail.asset),
+        loadEye(spec.leftEye),
+        loadEye(spec.rightEye),
+        if (spec.elbowOccluderAsset != null) loadTracked(spec.elbowOccluderAsset!),
+      ]);
 
-    final body = results[0] as ui.Image;
-    final leftEar = results[1] as ui.Image;
-    final rightEar = results[2] as ui.Image;
-    final tail = results[3] as ui.Image;
-    final leftEye = results[4] as CatOrangeEyeAssets;
-    final rightEye = results[5] as CatOrangeEyeAssets;
-    final elbow = results.length > 6 ? results[6] as ui.Image : null;
+      if (isCancelled?.call() ?? false) {
+        disposeOwned();
+        throw const _RigLoadCancelled();
+      }
 
-    final bodyShader = ui.ImageShader(
-      body,
-      TileMode.clamp,
-      TileMode.clamp,
-      Matrix4.identity().storage,
-      filterQuality: FilterQuality.high,
-    );
-    final tailShader = ui.ImageShader(
-      tail,
-      TileMode.clamp,
-      TileMode.clamp,
-      Matrix4.identity().storage,
-      filterQuality: FilterQuality.high,
-    );
+      final body = results[0] as ui.Image;
+      final leftEar = results[1] as ui.Image;
+      final rightEar = results[2] as ui.Image;
+      final tail = results[3] as ui.Image;
+      final leftEye = results[4] as CatOrangeEyeAssets;
+      final rightEye = results[5] as CatOrangeEyeAssets;
+      final elbow = results.length > 6 ? results[6] as ui.Image : null;
 
-    return CatOrangeRigAssets(
-      spec: spec,
-      body: body,
-      bodyShader: bodyShader,
-      bodyTexCoords: CatSoftMeshPainter.buildTexCoords(
-        body.width.toDouble(),
-        body.height.toDouble(),
-      ),
-      leftEar: leftEar,
-      rightEar: rightEar,
-      tail: tail,
-      tailShader: tailShader,
-      leftEye: leftEye,
-      rightEye: rightEye,
-      elbowOccluder: elbow,
-    );
+      final bodyShader = ui.ImageShader(
+        body,
+        TileMode.clamp,
+        TileMode.clamp,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.high,
+      );
+      final tailShader = ui.ImageShader(
+        tail,
+        TileMode.clamp,
+        TileMode.clamp,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.high,
+      );
+
+      return CatOrangeRigAssets(
+        spec: spec,
+        ownedInfos: owned,
+        body: body,
+        bodyShader: bodyShader,
+        bodyTexCoords: CatSoftMeshPainter.buildTexCoords(
+          body.width.toDouble(),
+          body.height.toDouble(),
+        ),
+        leftEar: leftEar,
+        rightEar: rightEar,
+        tail: tail,
+        tailShader: tailShader,
+        leftEye: leftEye,
+        rightEye: rightEye,
+        elbowOccluder: elbow,
+      );
+    } catch (_) {
+      disposeOwned();
+      rethrow;
+    }
   }
 }
 
@@ -1301,15 +1476,16 @@ class CatOrangeAlivePainter extends CustomPainter {
           dy = -swayPx * w * 0.34 + (swayPx.abs() * w * 0.08);
         } else {
           // Curled home tail: right root (x >= 936) is bolted, lower rim stays tucked behind petals,
-          // arched middle section swells & rolls gently upward/sideways!
+          // arched middle section swells & rolls clearly upward/sideways with zero ghosting!
           final tFromRoot = ((root.dx - sx) / 315.0).clamp(0.0, 1.0);
           final archBell = math.sin(tFromRoot * math.pi).clamp(0.0, 1.0);
-          final topBias = _smoothstep(936.0, 775.0, sy);
+          final topBias = _smoothstep(932.0, 790.0, sy);
+          final bottomAnchor = _smoothstep(938.0, 888.0, sy);
           final wave = math.sin(phase - tFromRoot * 0.95) * autoWave.abs();
           final signed = autoWave >= 0 ? wave : -wave;
-          final rollPx = signed * idleAmp + touchSwing * 13.0;
-          dy = rollPx * archBell * (0.40 + 0.60 * topBias) * 0.85;
-          dx = rollPx * tFromRoot * 0.25;
+          final rollPx = signed * idleAmp + touchSwing * 14.0;
+          dy = rollPx * archBell * (0.35 + 0.65 * topBias) * bottomAnchor * 0.92;
+          dx = rollPx * tFromRoot * bottomAnchor * 0.22;
         }
 
         pos[vi * 2] = dst.left + (sx + dx) * scaleX;
@@ -1336,6 +1512,20 @@ class CatOrangeAlivePainter extends CustomPainter {
     vertices.dispose();
   }
 
+  static Path _polyPath(Rect dst, List<Offset> normPoly) {
+    final p = Path();
+    if (normPoly.isEmpty) return p;
+    p.moveTo(dst.left + normPoly[0].dx * dst.width, dst.top + normPoly[0].dy * dst.height);
+    for (var i = 1; i < normPoly.length; i++) {
+      p.lineTo(dst.left + normPoly[i].dx * dst.width, dst.top + normPoly[i].dy * dst.height);
+    }
+    p.close();
+    return p;
+  }
+
+  /// Renders one eye with **zero** `saveLayer` offscreen targets by clipping with
+  /// exact normalized convex-hull polygons, and draws natural curved cubic-Bézier
+  /// eyelid arcs so half-blinks and happy squints never slice flat across the pupil.
   void _paintEye(
     Canvas canvas,
     CatOrangeEyeSpec eye,
@@ -1354,8 +1544,9 @@ class CatOrangeAlivePainter extends CustomPainter {
     final gdx = aliveState.gazeNorm.dx * eye.maxGazeX * scaleX;
     final gdy = aliveState.gazeNorm.dy * eye.maxGazeY * scaleY;
 
-    // 1. Iris + gaze-shifted pupil strictly masked inside exact ConvexHull eye opening!
-    canvas.saveLayer(eyeDst, Paint());
+    // 1. Iris + gaze-shifted pupil clipped via GPU clipPath (eliminates saveLayer #1!).
+    canvas.save();
+    canvas.clipPath(_polyPath(eyeDst, eye.maskPoly));
     canvas.drawImageRect(img.iris, eyeSrc, eyeDst, Paint()..filterQuality = FilterQuality.high);
     canvas.drawImageRect(
       img.pupil,
@@ -1363,17 +1554,9 @@ class CatOrangeAlivePainter extends CustomPainter {
       eyeDst.shift(Offset(gdx, gdy)),
       Paint()..filterQuality = FilterQuality.high,
     );
-    canvas.drawImageRect(
-      img.mask,
-      eyeSrc,
-      eyeDst,
-      Paint()
-        ..blendMode = BlendMode.dstIn
-        ..filterQuality = FilterQuality.high,
-    );
     canvas.restore();
 
-    // 2. Smooth fur-textured eyelid blink & happy squint (cleanly replaces static arch!)
+    // 2. Smooth fur-textured eyelid blink & happy squint using natural curved cubic Bézier arcs.
     final blink = aliveState.blink;
     final squint = aliveState.happySquint;
     if (blink <= 0.008 && squint <= 0.008) return;
@@ -1383,58 +1566,79 @@ class CatOrangeAlivePainter extends CustomPainter {
     final topY = dst.top + eye.eyMin * scaleY;
     final botY = dst.top + eye.eyMax * scaleY;
     final eh = math.max(1.0, botY - topY);
-    final cx = 0.5 * (lc.dx + rc.dx);
+    final ew = math.max(1.0, rc.dx - lc.dx);
+    final midCornerY = 0.5 * (lc.dy + rc.dy);
 
-    final closedMidY = 0.5 * (lc.dy + rc.dy) + (squint > 0.35 ? -eh * 0.08 : eh * 0.14);
-    final openMidY = topY - eh * 0.18;
-    final curMidY = openMidY + (closedMidY - openMidY) * blink;
+    // Blend smoothly between a sleepy downward crescent (normal blink) and a cozy upward `^` smile arc (happy squint).
+    final squintBlend = (squint / 0.55).clamp(0.0, 1.0);
+    final closedCtrlY = ui.lerpDouble(midCornerY + eh * 0.20, midCornerY - eh * 0.22, squintBlend)!;
+    // Slight dome lift peaks around half-blink so the upper lid curves softly over the round pupil
+    // instead of cutting across it as a flat horizontal line!
+    final halfDomeLift = -eh * 0.26 * math.sin(blink * math.pi);
+    final openCtrlY = topY - eh * 0.28;
+    final curCtrlY = openCtrlY + (closedCtrlY - openCtrlY) * blink + halfDomeLift;
 
-    // Upper eyelid cover path.
+    final ulStart = Offset(lc.dx - 2.5 * scaleX, lc.dy + ui.lerpDouble(-0.5, 0.8, squintBlend)! * scaleY);
+    final ulEnd = Offset(rc.dx + 2.5 * scaleX, rc.dy + ui.lerpDouble(-0.5, 0.8, squintBlend)! * scaleY);
+    final c1 = Offset(lc.dx + ew * 0.26, ui.lerpDouble(lc.dy, curCtrlY, 0.88)!);
+    final c2 = Offset(rc.dx - ew * 0.26, ui.lerpDouble(rc.dy, curCtrlY, 0.88)!);
+
     final upperEdge = Path()
-      ..moveTo(lc.dx - 3.0 * scaleX, lc.dy - 0.5 * scaleY)
-      ..quadraticBezierTo(cx, curMidY, rc.dx + 3.0 * scaleX, rc.dy - 0.5 * scaleY);
+      ..moveTo(ulStart.dx, ulStart.dy)
+      ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, ulEnd.dx, ulEnd.dy);
 
     final lidClip = Path()
       ..moveTo(eyeDst.left - 4, eyeDst.top - 4)
       ..lineTo(eyeDst.right + 4, eyeDst.top - 4)
-      ..lineTo(eyeDst.right + 4, rc.dy - 0.5 * scaleY)
-      ..lineTo(rc.dx + 3.0 * scaleX, rc.dy - 0.5 * scaleY)
-      ..quadraticBezierTo(cx, curMidY, lc.dx - 3.0 * scaleX, lc.dy - 0.5 * scaleY)
-      ..lineTo(eyeDst.left - 4, lc.dy - 0.5 * scaleY)
+      ..lineTo(eyeDst.right + 4, ulEnd.dy)
+      ..lineTo(ulEnd.dx, ulEnd.dy)
+      ..cubicTo(c2.dx, c2.dy, c1.dx, c1.dy, ulStart.dx, ulStart.dy)
+      ..lineTo(eyeDst.left - 4, ulStart.dy)
       ..close();
 
-    // Lower lid lifts gently on happy squint or near-full blink so zero slit peeks through!
-    if (blink > 0.60 || squint > 0.04) {
-      final loFrac = math.max(squint * 0.45, ((blink - 0.60) / 0.40).clamp(0.0, 1.0) * 0.96);
-      final loMidY = botY + eh * 0.14 - eh * (1.02 * loFrac);
+    // Lower lid rises in a soft curved convex cheek-push arc on happy squint or late blink.
+    Path? lowerCrease;
+    if (blink > 0.52 || squint > 0.04) {
+      final loFrac = math.max(squint * 0.48, ((blink - 0.52) / 0.48).clamp(0.0, 1.0) * 0.96);
+      final loCtrlY = (botY + eh * 0.20) - eh * (1.06 * loFrac) - eh * 0.12 * squintBlend;
+      final llStart = Offset(lc.dx - 2.5 * scaleX, lc.dy + 1.0 * scaleY);
+      final llEnd = Offset(rc.dx + 2.5 * scaleX, rc.dy + 1.0 * scaleY);
+      final lc1 = Offset(lc.dx + ew * 0.28, ui.lerpDouble(botY, loCtrlY, 0.82)!);
+      final lc2 = Offset(rc.dx - ew * 0.28, ui.lerpDouble(botY, loCtrlY, 0.82)!);
       lidClip
         ..moveTo(eyeDst.left - 4, eyeDst.bottom + 4)
         ..lineTo(eyeDst.right + 4, eyeDst.bottom + 4)
-        ..lineTo(eyeDst.right + 4, rc.dy + 1.0 * scaleY)
-        ..lineTo(rc.dx + 3.0 * scaleX, rc.dy + 1.0 * scaleY)
-        ..quadraticBezierTo(cx, loMidY, lc.dx - 3.0 * scaleX, lc.dy + 1.0 * scaleY)
-        ..lineTo(eyeDst.left - 4, lc.dy + 1.0 * scaleY)
+        ..lineTo(eyeDst.right + 4, llEnd.dy)
+        ..lineTo(llEnd.dx, llEnd.dy)
+        ..cubicTo(lc2.dx, lc2.dy, lc1.dx, lc1.dy, llStart.dx, llStart.dy)
+        ..lineTo(eyeDst.left - 4, llStart.dy)
         ..close();
+      if (blink < 0.86 && squint > 0.12) {
+        lowerCrease = Path()
+          ..moveTo(lc.dx + ew * 0.08, ui.lerpDouble(botY, loCtrlY, 0.35)!)
+          ..cubicTo(lc1.dx, lc1.dy, lc2.dx, lc2.dy, rc.dx - ew * 0.08, ui.lerpDouble(botY, loCtrlY, 0.35)!);
+      }
     }
 
-    canvas.saveLayer(eyeDst.inflate(2), Paint());
-    if (blink >= 0.90) {
-      canvas.drawImageRect(img.lid, eyeSrc, eyeDst, Paint()..filterQuality = FilterQuality.high);
-    } else {
-      canvas.save();
+    // Clip eyelid fur with exact expanded cover polygon (eliminates saveLayer #2!).
+    canvas.save();
+    canvas.clipPath(_polyPath(eyeDst, eye.coverPoly));
+    if (blink < 0.90) {
       canvas.clipPath(lidClip);
-      canvas.drawImageRect(img.lid, eyeSrc, eyeDst, Paint()..filterQuality = FilterQuality.high);
-      canvas.restore();
     }
-    canvas.drawImageRect(
-      img.cover,
-      eyeSrc,
-      eyeDst,
-      Paint()
-        ..blendMode = BlendMode.dstIn
-        ..filterQuality = FilterQuality.high,
-    );
+    canvas.drawImageRect(img.lid, eyeSrc, eyeDst, Paint()..filterQuality = FilterQuality.high);
     canvas.restore();
+
+    if (lowerCrease != null) {
+      canvas.drawPath(
+        lowerCrease,
+        Paint()
+          ..color = eye.inkColor.withValues(alpha: (0.28 * squintBlend).clamp(0.0, 0.28))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (eye.lashWidth * 0.55 * math.max(scaleX, scaleY)).clamp(0.9, 2.0)
+          ..strokeCap = StrokeCap.round,
+      );
+    }
 
     // Crisp anti-aliased warm-ink lash curve matching illustrator line weight!
     final lashPaint = Paint()
