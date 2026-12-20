@@ -503,6 +503,15 @@ class CatOrangeAliveSimulation {
   double _pointerSpeedSmoothed = 0.0;
   double _timeSinceMove = 0.0;
   double _steadyHoldDuration = 0.0;
+  /// Anchor point for distinguishing localized dwelling / micro-rubbing from travel.
+  Offset _dwellAnchorUv = const Offset(0.34, 0.34);
+  /// True once the pointer has traveled away from its anchor or moved directionally;
+  /// requires a longer confirmation dwell before entering happy squint/nuzzle so
+  /// brief decelerations and swipe reversal apexes never trigger squinting.
+  bool _inTrackingSwipe = false;
+  /// Sliding recent pointer trajectory (`~0.80s`) used to detect slow directional glides
+  /// even when instantaneous speed is low.
+  final List<({double t, Offset uv})> _trail = <({double t, Offset uv})>[];
   CatPetRegion _region = CatPetRegion.none;
   double _gazeLinger = 0.0;
   Offset _lastTouchGaze = Offset.zero;
@@ -511,8 +520,31 @@ class CatOrangeAliveSimulation {
   double _lastNuzzleDirY = -0.3;
 
   /// Gliding faster than this (in normalized `uv / s`) keeps eyes wide open following the hand;
-  /// resting or gentle micro-rubbing below it builds toward happy squint and active nuzzle.
+  /// localized resting or gentle micro-rubbing below it builds toward happy squint and active nuzzle.
   static const double glideSpeedThresholdUvPerSec = 0.045;
+
+  /// Maximum normalized drift from [_dwellAnchorUv] still considered localized dwelling / micro-rubbing.
+  static const double dwellRadiusUv = 0.022;
+
+  /// Dwell time required to enter nuzzle/squint from a fresh localized hold.
+  static const double freshDwellConfirmSec = 0.46;
+
+  /// Dwell time required after active swiping/reversing so endpoint slowdowns never squint.
+  static const double postSwipeDwellConfirmSec = 0.72;
+
+  /// Sliding window span for slow directional glide detection.
+  static const double _trailWindowSec = 0.65;
+
+  /// Minimum path length inside [_trailWindowSec] before checking directional consistency.
+  static const double _directionalMinPathUv = 0.011;
+
+  /// Minimum path length inside the most recent `0.30s` so arriving micro-rubs
+  /// don't inherit an older swipe segment while slow continuous glides stay detected.
+  static const double _directionalRecentWindowSec = 0.30;
+  static const double _directionalRecentMinUv = 0.0048;
+
+  /// Net-displacement / total-path ratio above which slow motion counts as a directional glide.
+  static const double _directionalStraightnessMin = 0.72;
 
   // Blink state machine.
   double _nextBlinkIn = 2.0;
@@ -598,6 +630,11 @@ class CatOrangeAliveSimulation {
         _steadyHoldDuration = 0.0;
         _pointerSpeedSmoothed = 0.0;
         _timeSinceMove = 0.0;
+        _dwellAnchorUv = _touchUv;
+        _inTrackingSwipe = false;
+        _trail
+          ..clear()
+          ..add((t: _elapsed, uv: _touchUv));
         // Cancel any idle glance immediately so gaze snaps naturally to the hand.
         _idleGlanceRemain = 0.0;
         // Interrupt idle blink softly unless almost finished.
@@ -612,6 +649,22 @@ class CatOrangeAliveSimulation {
         final instSpeed = stepDist / moveDt; // normalized uv / s
         final alpha = 1.0 - math.exp(-8.5 * moveDt);
         _pointerSpeedSmoothed = _pointerSpeedSmoothed + (instSpeed - _pointerSpeedSmoothed) * alpha;
+        _trail.add((t: _elapsed, uv: _touchUv));
+        _pruneTrail();
+
+        // Leaving the localized dwell circle always re-enters tracking mode and resets dwell timer.
+        if ((_touchUv - _dwellAnchorUv).distance > dwellRadiusUv) {
+          _dwellAnchorUv = _touchUv;
+          _steadyHoldDuration = 0.0;
+          _inTrackingSwipe = true;
+          _nuzzleHoldAfterglow = 0.0;
+        } else if (_isDirectionalSlowGlide()) {
+          // Slow continuous linear swipe inside the circle still counts as tracking, not dwelling.
+          _dwellAnchorUv = _touchUv;
+          _steadyHoldDuration = 0.0;
+          _inTrackingSwipe = true;
+          _nuzzleHoldAfterglow = 0.0;
+        }
       }
       _lastTouchGaze = _computeGazeToward(_touchUv);
       _gazeLinger = 0.48;
@@ -633,6 +686,8 @@ class CatOrangeAliveSimulation {
       _steadyHoldDuration = 0.0;
       _pointerSpeedSmoothed = 0.0;
       _timeSinceMove = 0.0;
+      _inTrackingSwipe = false;
+      _trail.clear();
       if (_nuzzleStrength > 0.22) {
         // Brief warm follow-through settle after sustained petting.
         _nuzzleHoldAfterglow = 0.20;
@@ -643,6 +698,43 @@ class CatOrangeAliveSimulation {
       }
     }
   }
+
+  void _pruneTrail() {
+    final cutoff = _elapsed - _trailWindowSec;
+    while (_trail.length > 2 && _trail.first.t < cutoff) {
+      _trail.removeAt(0);
+    }
+  }
+
+  /// True when recent pointer samples form a consistent directional glide rather than
+  /// stationary jitter or tight circular cheek micro-rubbing.
+  bool _isDirectionalSlowGlide() {
+    if (_trail.length < 3) return false;
+    var pathLen = 0.0;
+    var recentLen = 0.0;
+    final recentCutoff = _elapsed - _directionalRecentWindowSec;
+    for (var i = 1; i < _trail.length; i++) {
+      final seg = (_trail[i].uv - _trail[i - 1].uv).distance;
+      pathLen += seg;
+      if (_trail[i].t >= recentCutoff) {
+        recentLen += seg;
+      }
+    }
+    if (pathLen <= 1e-6) return false;
+    final netDisp = (_trail.last.uv - _trail.first.uv).distance;
+    final straight = netDisp / pathLen;
+    // Catch very gentle ease-in linear glides right from the first frames without mistaking
+    // cozy cheek micro-rubs (~0.006..0.013 uv/s, r=0.003..0.004) for directional swipes.
+    if (straight >= 0.88 && pathLen >= 0.009 && recentLen >= _directionalRecentMinUv) return true;
+    if (recentLen < _directionalRecentMinUv) return false;
+    if (pathLen < _directionalMinPathUv) return false;
+    return straight >= _directionalStraightnessMin;
+  }
+
+  double get _requiredDwellSec =>
+      _inTrackingSwipe ? postSwipeDwellConfirmSec : freshDwellConfirmSec;
+
+  bool get _isDwellConfirmed => _holding && _steadyHoldDuration >= _requiredDwellSec;
 
   /// Convenience hook for scripted/test gaze or demos.
   void forceBlink({bool doubleBlink = false}) {
@@ -664,7 +756,10 @@ class CatOrangeAliveSimulation {
   @visibleForTesting
   double get pointerSpeedUvPerSec => _pointerSpeedSmoothed;
 
-  bool get isNuzzling => _holding && _steadyHoldDuration >= 0.45 && _nuzzleStrength > 0.18;
+  @visibleForTesting
+  bool get isTrackingSwipe => _inTrackingSwipe;
+
+  bool get isNuzzling => _isDwellConfirmed && _nuzzleStrength > 0.18;
 
   /// Advances the alive rig simulation by [dtSeconds].
   void step(double dtSeconds) {
@@ -672,16 +767,27 @@ class CatOrangeAliveSimulation {
     _elapsed += dt;
     if (_holding) {
       _timeSinceMove += dt;
+      _pruneTrail();
       // Decay speed only after pointer stops emitting move events so active glides
       // report true normalized `uv / s` identically across 60Hz and 120Hz displays.
       if (_timeSinceMove > 0.04) {
         _pointerSpeedSmoothed *= math.exp(-8.0 * dt);
       }
-      // Only accumulate steady petting toward nuzzle when resting or rubbing gently.
-      if (_pointerSpeedSmoothed < glideSpeedThresholdUvPerSec) {
+      final insideAnchor = (_touchUv - _dwellAnchorUv).distance <= dwellRadiusUv;
+      final directionalSlowGlide = _timeSinceMove <= 0.14 && _isDirectionalSlowGlide();
+      final briskTracking =
+          _timeSinceMove <= 0.14 && _pointerSpeedSmoothed >= glideSpeedThresholdUvPerSec && !insideAnchor;
+
+      // Accumulate dwell only when localized inside the anchor radius and not moving
+      // directionally along a slow or brisk swipe path.
+      if (insideAnchor && !directionalSlowGlide && !briskTracking) {
         _steadyHoldDuration += dt;
+        if (_steadyHoldDuration >= _requiredDwellSec) {
+          _inTrackingSwipe = false;
+        }
       } else {
-        _steadyHoldDuration = math.max(0.0, _steadyHoldDuration - dt * 0.85);
+        _steadyHoldDuration = 0.0;
+        _inTrackingSwipe = true;
       }
     } else if (_gazeLinger > 0.0) {
       _gazeLinger = math.max(0.0, _gazeLinger - dt);
@@ -698,7 +804,7 @@ class CatOrangeAliveSimulation {
   }
 
   void _stepBlinkAndSquint(double dt) {
-    final nuzzleEligible = _holding && _steadyHoldDuration >= 0.45;
+    final nuzzleEligible = _isDwellConfirmed;
     final headPet = _region == CatPetRegion.crown ||
         _region == CatPetRegion.leftCheek ||
         _region == CatPetRegion.rightCheek ||
@@ -739,7 +845,8 @@ class CatOrangeAliveSimulation {
       }
     } else {
       _blinkValue = 0.0;
-      if (_idleEnabled && _happySquint < 0.35) {
+      // Keep eyes attentive (no random idle blinks) while actively tracking a swiping finger.
+      if (_idleEnabled && _happySquint < 0.35 && !(_holding && _inTrackingSwipe)) {
         _nextBlinkIn -= dt;
         if (_nextBlinkIn <= 0.0) {
           _blinkT = 0.0;
@@ -891,7 +998,7 @@ class CatOrangeAliveSimulation {
   }
 
   void _stepNuzzle(double dt) {
-    final active = _holding && _steadyHoldDuration >= 0.45;
+    final active = _isDwellConfirmed;
     if (active) {
       _nuzzleStrength = (_nuzzleStrength + dt / 0.40).clamp(0.0, 1.0);
       _nuzzlePhase += dt * (spec.pose == CatMeshPose.home ? 1.18 : 0.82) * 2.0 * math.pi;
