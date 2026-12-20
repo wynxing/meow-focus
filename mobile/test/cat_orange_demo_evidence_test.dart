@@ -43,17 +43,9 @@ Future<void> _precacheOrangeRig(WidgetTester tester, GlobalKey key) async {
       AssetManifest.v2GrainTile,
       AssetManifest.v2SunflowerBedBack,
       AssetManifest.v2SunflowerBedFront,
-      'assets/images/v2/cats/cat_orange_home.png',
-      'assets/images/v2/cats/cat_orange_study.png',
       for (final spec in const [CatOrangeRigSpec.home, CatOrangeRigSpec.study]) ...[
         spec.bodyAsset,
-        spec.leftEar.asset,
-        spec.rightEar.asset,
-        spec.tail.asset,
-        if (spec.elbowOccluderAsset != null) spec.elbowOccluderAsset!,
         for (final eye in [spec.leftEye, spec.rightEye]) ...[
-          eye.maskAsset,
-          eye.coverAsset,
           eye.irisAsset,
           eye.pupilAsset,
           eye.lidAsset,

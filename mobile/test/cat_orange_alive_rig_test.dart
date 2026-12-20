@@ -407,18 +407,14 @@ void main() {
     await tester.runAsync(() async {
       loadedHome = await CatOrangeRigAssets.load(CatOrangeRigSpec.home, createLocalImageConfiguration(ctx));
     });
-    expect(loadedHome.ownedInfoCount, 15, reason: 'home rig owns body+2 ears+tail+10 eye textures+elbow');
+    expect(loadedHome.ownedInfoCount, 7, reason: 'home rig owns original + six eye textures');
     expect(loadedHome.isDisposed, isFalse);
 
     // Clear global image cache completely and verify cloned images remain valid & undisposed!
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
     expect(loadedHome.body.debugDisposed, isFalse);
-    expect(loadedHome.leftEar.debugDisposed, isFalse);
-    expect(loadedHome.rightEar.debugDisposed, isFalse);
-    expect(loadedHome.tail.debugDisposed, isFalse);
     expect(loadedHome.leftEye.iris.debugDisposed, isFalse);
-    expect(loadedHome.elbowOccluder!.debugDisposed, isFalse);
 
     // Verify CatOrangeAlivePainter paints with ZERO saveLayer calls during active half-squint + gaze + ears + tail!
     final recorder = ui.PictureRecorder();
@@ -479,10 +475,10 @@ void main() {
       ),
     );
     final state = tester.state<InteractiveCatMeshState>(find.byType(InteractiveCatMesh));
-    await waitForAliveAssets(state, expectedInfos: 15);
+    await waitForAliveAssets(state, expectedInfos: 7);
     expect(state.hasOwnedBaseImageInfo, isTrue);
     expect(state.hasAliveAssets, isTrue);
-    expect(state.aliveOwnedInfoCount, 15);
+    expect(state.aliveOwnedInfoCount, 7);
 
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
@@ -505,9 +501,9 @@ void main() {
         ),
       ),
     );
-    await waitForAliveAssets(state, expectedInfos: 14);
+    await waitForAliveAssets(state, expectedInfos: 7);
     expect(state.hasAliveAssets, isTrue);
-    expect(state.aliveOwnedInfoCount, 14, reason: 'study rig owns body+2 ears+tail+10 eye textures');
+    expect(state.aliveOwnedInfoCount, 7, reason: 'study rig owns original + six eye textures');
 
     // Rapid switch to non-orange (null rigSpec) and unmount cleanly.
     await tester.pumpWidget(
@@ -867,20 +863,12 @@ void main() {
       final spec = CatOrangeRigSpec.home;
       final allAssets = <String>[
         spec.bodyAsset,
-        spec.leftEar.asset,
-        spec.rightEar.asset,
-        spec.tail.asset,
-        spec.leftEye.maskAsset,
-        spec.leftEye.coverAsset,
         spec.leftEye.irisAsset,
         spec.leftEye.pupilAsset,
         spec.leftEye.lidAsset,
-        spec.rightEye.maskAsset,
-        spec.rightEye.coverAsset,
         spec.rightEye.irisAsset,
         spec.rightEye.pupilAsset,
         spec.rightEye.lidAsset,
-        spec.elbowOccluderAsset!,
       ];
 
       // Scenario A: normal load + double dispose leaves 0 extra handles on every single texture.
@@ -912,7 +900,7 @@ void main() {
         imagesA[a]!.dispose();
       }
 
-      // Scenario B: partial error (asset #2 fails) after #0,#1 resolved and while #3..#14 resolve LATE.
+      // Scenario B: partial error (asset #2 fails) after #0,#1 resolved and while #3..#6 resolve LATE.
       final imagesB = <String, ui.Image>{};
       final completersB = <String, _ManualCompleter>{};
       Object? errB;
@@ -1142,9 +1130,9 @@ void main() {
           ),
         );
         final s = tester.state<InteractiveCatMeshState>(find.byType(InteractiveCatMesh));
-        await waitForRig(s, 15);
+        await waitForRig(s, 7);
         expect(s.hasOwnedBaseImageInfo, isTrue);
-        expect(s.aliveOwnedInfoCount, 15);
+        expect(s.aliveOwnedInfoCount, 7);
 
         PaintingBinding.instance.imageCache.clear();
         PaintingBinding.instance.imageCache.clearLiveImages();
@@ -1165,8 +1153,8 @@ void main() {
             ),
           ),
         );
-        await waitForRig(s, 14);
-        expect(s.aliveOwnedInfoCount, 14);
+        await waitForRig(s, 7);
+        expect(s.aliveOwnedInfoCount, 7);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
