@@ -196,7 +196,7 @@ AppViewState roomOnlineNoCat() {
     ),
     daysTogether: 0,
     totalDualSyncs: 0,
-    serverUrl: 'http://106.53.215.72:8080/api/v1',
+    serverUrl: 'http://example.com:8080/api/v1',
   );
 }
 
@@ -206,7 +206,7 @@ AppViewState coupleCooling() {
   return base.copyWith(
     isOnline: true,
     unbindCooling: true,
-    serverUrl: 'http://106.53.215.72:8080/api/v1',
+    serverUrl: 'http://example.com:8080/api/v1',
   );
 }
 

@@ -174,7 +174,7 @@ void main() {
     expect(storage.load().showWelcomeGuide, isTrue);
 
     await storage.saveConnection(
-      serverUrl: 'http://106.53.215.72:8080/api/v1',
+      serverUrl: 'http://example.com:8080/api/v1',
       nickname: '小橘',
       authToken: 'tok_abc',
       userId: 7,
@@ -184,7 +184,7 @@ void main() {
 
     final reloaded = SharedPreferencesSessionStorage(prefs).load();
     expect(reloaded.isOnline, isTrue);
-    expect(reloaded.serverUrl, 'http://106.53.215.72:8080/api/v1');
+    expect(reloaded.serverUrl, 'http://example.com:8080/api/v1');
     expect(reloaded.nickname, '小橘');
     expect(reloaded.authToken, 'tok_abc');
     expect(reloaded.userId, 7);
@@ -195,14 +195,14 @@ void main() {
     expect(afterDemo.isOnline, isFalse);
     expect(afterDemo.authToken, isNull);
     expect(afterDemo.userId, isNull);
-    expect(afterDemo.serverUrl, 'http://106.53.215.72:8080/api/v1');
+    expect(afterDemo.serverUrl, 'http://example.com:8080/api/v1');
     expect(afterDemo.nickname, '小橘');
   });
 
   test('AppController restores persisted online session and refreshes expired token', () async {
     final storage = InMemorySessionStorage(
       const PersistedSession(
-        serverUrl: 'http://106.53.215.72:8080',
+        serverUrl: 'http://example.com:8080',
         nickname: '小橘',
         authToken: 'expired_tok',
         userId: 3,
@@ -308,7 +308,7 @@ void main() {
 
     final controller = AppController(apiClient: client, storage: storage);
     addTearDown(controller.dispose);
-    expect(controller.state.serverUrl, 'http://106.53.215.72:8080/api/v1');
+    expect(controller.state.serverUrl, 'http://example.com:8080/api/v1');
     expect(controller.state.showWelcomeGuide, isFalse);
 
     await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -319,7 +319,7 @@ void main() {
 
     controller.disconnectToDemo();
     expect(controller.state.isOnline, isFalse);
-    expect(controller.state.serverUrl, 'http://106.53.215.72:8080/api/v1');
+    expect(controller.state.serverUrl, 'http://example.com:8080/api/v1');
     expect(controller.state.self.nickname, '小橘');
   });
 
@@ -327,7 +327,7 @@ void main() {
     var coupleStatus = 'active';
     final storage = InMemorySessionStorage(
       const PersistedSession(
-        serverUrl: 'http://106.53.215.72:8080/api/v1',
+        serverUrl: 'http://example.com:8080/api/v1',
         nickname: '小橘',
         authToken: 'tok_1',
         userId: 1,
@@ -442,7 +442,7 @@ void main() {
   testWidgets('RoomScreen hides cat stage and feed button when online user has no cat', (tester) async {
     final storage = InMemorySessionStorage(
       const PersistedSession(
-        serverUrl: 'http://106.53.215.72:8080/api/v1',
+        serverUrl: 'http://example.com:8080/api/v1',
         nickname: '小橘',
         authToken: 'tok_1',
         userId: 1,
@@ -455,7 +455,7 @@ void main() {
       storage: storage,
     );
     await storage.saveConnection(
-      serverUrl: 'http://106.53.215.72:8080/api/v1',
+      serverUrl: 'http://example.com:8080/api/v1',
       nickname: '小橘',
       authToken: 'tok_1',
       userId: 1,
