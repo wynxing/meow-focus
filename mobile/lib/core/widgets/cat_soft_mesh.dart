@@ -1535,6 +1535,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
         oldWidget.aliveSeed != widget.aliveSeed) {
       if (widget.aliveRigSpec == null) {
         _aliveLoadToken++;
+        _loadingAlivePose = null;
         _aliveSim = null;
         _aliveAssets?.dispose();
         _aliveAssets = null;
@@ -1548,39 +1549,71 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
           _aliveSim!.updateSpec(widget.aliveRigSpec!);
         }
         _aliveSim!.setIdleEnabled(!_reduceMotion && _appResumed);
+        if (_aliveAssets != null && _aliveAssets!.spec.pose != widget.aliveRigSpec!.pose) {
+          _aliveAssets?.dispose();
+          _aliveAssets = null;
+        }
         _resolveAliveAssets();
         if (_shouldRunAliveTicker) _ensureTickerRunning();
       }
     }
   }
 
+  CatMeshPose? _loadingAlivePose;
+  ImageInfo? _imageInfo;
+  Duration? _lastPointerMoveTime;
+
+  @visibleForTesting
+  int get aliveOwnedInfoCount => _aliveAssets?.ownedInfoCount ?? 0;
+
+  @visibleForTesting
+  bool get hasAliveAssets => _aliveAssets != null;
+
+  @visibleForTesting
+  bool get hasOwnedBaseImageInfo => _imageInfo != null;
+
   void _resolveAliveAssets() {
     final spec = widget.aliveRigSpec;
     if (spec == null) return;
     if (_aliveAssets != null && _aliveAssets!.spec.pose == spec.pose) return;
+    if (_loadingAlivePose == spec.pose) return;
     final token = ++_aliveLoadToken;
+    _loadingAlivePose = spec.pose;
     final config = createLocalImageConfiguration(context);
-    CatOrangeRigAssets.load(spec, config).then((loaded) {
+    CatOrangeRigAssets.load(
+      spec,
+      config,
+      isCancelled: () => !mounted || token != _aliveLoadToken,
+    ).then((loaded) {
       if (!mounted || token != _aliveLoadToken) {
         loaded.dispose();
         return;
       }
+      _loadingAlivePose = null;
       setState(() {
         _aliveAssets?.dispose();
         _aliveAssets = loaded;
       });
     }, onError: (_) {
+      if (token == _aliveLoadToken) _loadingAlivePose = null;
       // Fall back gracefully to standard single-sprite soft mesh on load error.
     });
   }
 
-  void _updateCachedImage(ui.Image? image) {
-    if (identical(_image, image)) return;
+  void _updateCachedImageInfo(ImageInfo? nextInfo) {
+    final image = nextInfo?.image;
+    if (_imageInfo != null && image != null && _imageInfo!.isCloneOf(nextInfo!)) {
+      nextInfo.dispose();
+      return;
+    }
     _shader?.dispose();
+    final oldInfo = _imageInfo;
+    _imageInfo = nextInfo;
     _image = image;
     if (image == null) {
       _shader = null;
       _texCoords = null;
+      oldInfo?.dispose();
       return;
     }
     _shader = ui.ImageShader(
@@ -1594,6 +1627,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
       image.width.toDouble(),
       image.height.toDouble(),
     );
+    oldInfo?.dispose();
   }
 
   void _resolveImage() {
@@ -1605,14 +1639,15 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     final listener = ImageStreamListener(
       (info, synchronousCall) {
         if (!mounted) return;
+        final cloned = info.clone();
         if (synchronousCall) {
-          _updateCachedImage(info.image);
+          _updateCachedImageInfo(cloned);
         } else {
-          setState(() => _updateCachedImage(info.image));
+          setState(() => _updateCachedImageInfo(cloned));
         }
       },
       onError: (_, __) {
-        if (mounted) setState(() => _updateCachedImage(null));
+        if (mounted) setState(() => _updateCachedImageInfo(null));
       },
     );
     _imageStream = stream;
@@ -1673,6 +1708,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     _rewardSettledForPointer = false;
     _wasHolding = true;
     _debugPointerLocal = event.localPosition;
+    _lastPointerMoveTime = event.timeStamp > Duration.zero ? event.timeStamp : null;
     _sim.pointerDown(uv);
     _aliveSim?.setTouch(holding: true, touchUv: uv, region: _sim.activeRegion);
     _ensureTickerRunning();
@@ -1685,8 +1721,23 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     if (event.pointer != _activePointerId) return;
     final uv = _toCatUv(event.localPosition, box);
     _debugPointerLocal = event.localPosition;
-    _sim.pointerMove(uv);
-    _aliveSim?.setTouch(holding: true, touchUv: uv, region: _sim.activeRegion);
+    double? moveDt;
+    if (event.timeStamp > Duration.zero) {
+      if (_lastPointerMoveTime != null) {
+        final raw = (event.timeStamp - _lastPointerMoveTime!).inMicroseconds / 1e6;
+        if (raw > 0.0005) {
+          moveDt = raw.clamp(1 / 240, 0.08);
+        }
+      }
+      _lastPointerMoveTime = event.timeStamp;
+    }
+    _sim.pointerMove(uv, dtSeconds: moveDt ?? 1 / 60);
+    _aliveSim?.setTouch(
+      holding: true,
+      touchUv: uv,
+      region: _sim.activeRegion,
+      dtSeconds: moveDt,
+    );
     _ensureTickerRunning();
     widget.onVisualTouch?.call(uv, true, _sim.activeRegion);
   }
@@ -1697,6 +1748,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     _activePointerId = null;
     _wasHolding = false;
     _debugPointerLocal = null;
+    _lastPointerMoveTime = null;
     _sim.pointerUp(cancelled: cancelled);
     _aliveSim?.setTouch(
       holding: false,
@@ -1718,6 +1770,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _aliveLoadToken++;
+    _loadingAlivePose = null;
     _aliveAssets?.dispose();
     _aliveAssets = null;
     _detachImageStream();
@@ -1727,6 +1780,9 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     _shader?.dispose();
     _shader = null;
     _texCoords = null;
+    _imageInfo?.dispose();
+    _imageInfo = null;
+    _image = null;
     super.dispose();
   }
 

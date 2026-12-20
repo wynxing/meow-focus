@@ -144,6 +144,10 @@ void main() {
       var savedBlinkHalf = false;
       var savedBlinkClosed = false;
       var savedEarFlick = false;
+      var minLeftEar = 0.0;
+      var maxLeftEar = 0.0;
+      var maxTailUp = 0.0;
+      var minTailDown = 0.0;
 
       // Capture exact rest baseline frame.
       await _savePng(tester, roomKey, 'room_keyframes/00_rest.png');
@@ -187,6 +191,24 @@ void main() {
             'ear=(${a.leftEarDeg.toStringAsFixed(1)},${a.rightEarDeg.toStringAsFixed(1)}) '
             'tail=${a.tailSway.toStringAsFixed(2)} nuz=${a.nuzzleStrength.toStringAsFixed(2)}',
           );
+        }
+
+        // Capture extreme ear & tail keyframes for zoomed seam review!
+        if (a.leftEarDeg < minLeftEar - 0.5) {
+          minLeftEar = a.leftEarDeg;
+          await _savePng(tester, roomKey, 'room_keyframes/extra_ear_left_neg.png');
+        }
+        if (a.leftEarDeg > maxLeftEar + 0.5) {
+          maxLeftEar = a.leftEarDeg;
+          await _savePng(tester, roomKey, 'room_keyframes/extra_ear_left_pos.png');
+        }
+        if (a.tailSway > maxTailUp + 0.08) {
+          maxTailUp = a.tailSway;
+          await _savePng(tester, roomKey, 'room_keyframes/extra_tail_up.png');
+        }
+        if (a.tailSway < minTailDown - 0.08) {
+          minTailDown = a.tailSway;
+          await _savePng(tester, roomKey, 'room_keyframes/extra_tail_down.png');
         }
 
         // Grab crisp real-Flutter keyframe snapshots!
@@ -251,6 +273,9 @@ void main() {
       final focusTelemetry = <String>[];
       TestGesture? fg;
       var fSavedBlink = false;
+      var fMaxTail = 0.0;
+      var fMinTail = 0.0;
+      var fSavedHalfSquint = false;
 
       await _savePng(tester, focusKey, 'focus_keyframes/00_rest.png');
 
@@ -295,6 +320,18 @@ void main() {
         if (!fSavedBlink && t > 1.5 && a.blink >= 0.72) {
           await _savePng(tester, focusKey, 'focus_keyframes/01_idle_blink.png');
           fSavedBlink = true;
+        }
+        if (!fSavedHalfSquint && a.happySquint >= 0.25 && a.happySquint <= 0.52) {
+          await _savePng(tester, focusKey, 'focus_keyframes/extra_half_squint.png');
+          fSavedHalfSquint = true;
+        }
+        if (a.tailSway > fMaxTail + 0.08) {
+          fMaxTail = a.tailSway;
+          await _savePng(tester, focusKey, 'focus_keyframes/extra_tail_right.png');
+        }
+        if (a.tailSway < fMinTail - 0.08) {
+          fMinTail = a.tailSway;
+          await _savePng(tester, focusKey, 'focus_keyframes/extra_tail_left.png');
         }
         if (f == (5.7 * fps).round()) {
           await _savePng(tester, focusKey, 'focus_keyframes/02_gaze_left.png');

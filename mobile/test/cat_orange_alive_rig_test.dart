@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -12,6 +14,46 @@ import 'package:meow_focus/features/focus/presentation/focus_screen.dart';
 import 'package:meow_focus/features/room/presentation/room_screen.dart';
 
 import 'support/ui_test_harness.dart';
+
+class _SaveLayerCountingCanvas implements Canvas {
+  _SaveLayerCountingCanvas(this._inner);
+  final Canvas _inner;
+  int saveLayerCount = 0;
+
+  @override
+  void saveLayer(Rect? bounds, Paint paint) {
+    saveLayerCount++;
+    _inner.saveLayer(bounds, paint);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    final m = invocation.memberName;
+    final p = invocation.positionalArguments;
+    switch (m) {
+      case #save:
+        return _inner.save();
+      case #restore:
+        return _inner.restore();
+      case #translate:
+        return _inner.translate(p[0] as double, p[1] as double);
+      case #rotate:
+        return _inner.rotate(p[0] as double);
+      case #scale:
+        return _inner.scale(p[0] as double, p.length > 1 ? p[1] as double? : null);
+      case #clipPath:
+        return _inner.clipPath(p[0] as Path, doAntiAlias: (invocation.namedArguments[#doAntiAlias] as bool?) ?? true);
+      case #drawImageRect:
+        return _inner.drawImageRect(p[0] as ui.Image, p[1] as Rect, p[2] as Rect, p[3] as Paint);
+      case #drawVertices:
+        return _inner.drawVertices(p[0] as ui.Vertices, p[1] as BlendMode, p[2] as Paint);
+      case #drawPath:
+        return _inner.drawPath(p[0] as Path, p[1] as Paint);
+      default:
+        return super.noSuchMethod(invocation);
+    }
+  }
+}
 
 void _advance(CatOrangeAliveSimulation sim, double seconds, {double dt = 1 / 60}) {
   final steps = (seconds / dt).round();
@@ -305,6 +347,207 @@ void main() {
     await tester.tap(find.text('开始番茄钟'));
     await tester.pump(const Duration(milliseconds: 150));
     expect(find.text('放弃本次专注'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('pointer speed normalization stays consistent across 60Hz and 120Hz', () {
+    double runGlide(double dt) {
+      final sim = CatOrangeAliveSimulation(spec: CatOrangeRigSpec.home, seed: 2026);
+      final steps = (1.5 / dt).round();
+      for (var i = 0; i < steps; i++) {
+        final t = i * dt;
+        // Identical 0.14 uv/s horizontal glide regardless of refresh rate.
+        final u = 0.16 + 0.14 * t;
+        sim.setTouch(
+          holding: true,
+          touchUv: Offset(u, 0.22),
+          region: CatPetRegion.crown,
+          dtSeconds: i == 0 ? null : dt,
+        );
+        sim.step(dt);
+      }
+      expect(sim.snapshot().happySquint, lessThan(0.10), reason: 'glide at dt=$dt must stay wide-eyed');
+      expect(sim.isNuzzling, isFalse);
+      return sim.pointerSpeedUvPerSec;
+    }
+
+    final spd60 = runGlide(1 / 60);
+    final spd120 = runGlide(1 / 120);
+    expect(spd60, closeTo(0.14, 0.03));
+    expect(spd120, closeTo(0.14, 0.03));
+    expect((spd60 - spd120).abs(), lessThan(0.015), reason: '60Hz and 120Hz must normalize to same uv/s');
+
+    // Slow cozy micro-rub (~0.008 uv/s) must still trigger active nuzzle at both 60Hz and 120Hz.
+    for (final dt in [1 / 60, 1 / 120]) {
+      final sim = CatOrangeAliveSimulation(spec: CatOrangeRigSpec.home, seed: 2026);
+      final steps = (1.2 / dt).round();
+      for (var i = 0; i < steps; i++) {
+        final t = i * dt;
+        sim.setTouch(
+          holding: true,
+          touchUv: Offset(0.485 + 0.004 * (t % 1.0), 0.375),
+          region: CatPetRegion.rightCheek,
+          dtSeconds: i == 0 ? null : dt,
+        );
+        sim.step(dt);
+      }
+      expect(sim.isNuzzling, isTrue, reason: 'micro-rub hold at dt=$dt must activate nuzzle');
+      expect(sim.snapshot().happySquint, greaterThan(0.55));
+    }
+  });
+
+  testWidgets('CatOrangeRigAssets clones ImageInfos safely across imageCache eviction, switch, and dispose', (tester) async {
+    late CatOrangeRigAssets loadedHome;
+    await tester.pumpWidget(
+      const MaterialApp(home: SizedBox(width: 240, height: 240)),
+    );
+    final ctx = tester.element(find.byType(SizedBox));
+    await tester.runAsync(() async {
+      loadedHome = await CatOrangeRigAssets.load(CatOrangeRigSpec.home, createLocalImageConfiguration(ctx));
+    });
+    expect(loadedHome.ownedInfoCount, 15, reason: 'home rig owns body+2 ears+tail+10 eye textures+elbow');
+    expect(loadedHome.isDisposed, isFalse);
+
+    // Clear global image cache completely and verify cloned images remain valid & undisposed!
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    expect(loadedHome.body.debugDisposed, isFalse);
+    expect(loadedHome.leftEar.debugDisposed, isFalse);
+    expect(loadedHome.rightEar.debugDisposed, isFalse);
+    expect(loadedHome.tail.debugDisposed, isFalse);
+    expect(loadedHome.leftEye.iris.debugDisposed, isFalse);
+    expect(loadedHome.elbowOccluder!.debugDisposed, isFalse);
+
+    // Verify CatOrangeAlivePainter paints with ZERO saveLayer calls during active half-squint + gaze + ears + tail!
+    final recorder = ui.PictureRecorder();
+    final spy = _SaveLayerCountingCanvas(Canvas(recorder));
+    final painter = CatOrangeAlivePainter(
+      origImage: loadedHome.body,
+      assets: loadedHome,
+      profile: CatPoseProfile.forCat('orange', pose: CatMeshPose.home),
+      meshState: CatSoftMeshSnapshot.rest,
+      aliveState: const CatOrangeAliveSnapshot(
+        blink: 0.52,
+        happySquint: 0.35,
+        gazeNorm: Offset(0.5, -0.2),
+        leftEarDeg: -10.0,
+        rightEarDeg: 8.0,
+        tailSway: 0.9,
+        tailPhase: 1.2,
+        nuzzleOffset: Offset(6, -3),
+        nuzzleTiltRad: 0.04,
+        nuzzleActive: true,
+        nuzzleStrength: 0.5,
+      ),
+      amplitudeScale: 1.0,
+    );
+    painter.paint(spy, const Size(240, 240));
+    final pic = recorder.endRecording();
+    pic.dispose();
+    expect(spy.saveLayerCount, 0, reason: 'eye masking must use clipPath with zero offscreen saveLayer');
+
+    // Dispose is idempotent and clears owned handles cleanly.
+    loadedHome.dispose();
+    expect(loadedHome.isDisposed, isTrue);
+    expect(loadedHome.ownedInfoCount, 0);
+    loadedHome.dispose(); // second call must be safe no-op
+
+    Future<void> waitForAliveAssets(InteractiveCatMeshState s, {required int expectedInfos}) async {
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+        await tester.pump();
+        if (s.hasAliveAssets && s.aliveOwnedInfoCount == expectedInfos) return;
+      }
+    }
+
+    // Widget integration: mount home -> evict cache -> switch study -> unmount.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 260,
+          height: 260,
+          child: InteractiveCatMesh(
+            hitZoneKey: const ValueKey('test-hit-zone'),
+            assetPath: 'assets/images/v2/cats/cat_orange_home.png',
+            profile: CatPoseProfile.forCat('orange', pose: CatMeshPose.home),
+            aliveRigSpec: CatOrangeRigSpec.home,
+            aliveSeed: 123,
+          ),
+        ),
+      ),
+    );
+    final state = tester.state<InteractiveCatMeshState>(find.byType(InteractiveCatMesh));
+    await waitForAliveAssets(state, expectedInfos: 15);
+    expect(state.hasOwnedBaseImageInfo, isTrue);
+    expect(state.hasAliveAssets, isTrue);
+    expect(state.aliveOwnedInfoCount, 15);
+
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.takeException(), isNull);
+
+    // Switch pose home -> study.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 260,
+          height: 260,
+          child: InteractiveCatMesh(
+            hitZoneKey: const ValueKey('test-hit-zone'),
+            assetPath: 'assets/images/v2/cats/cat_orange_study.png',
+            profile: CatPoseProfile.forCat('orange', pose: CatMeshPose.study),
+            aliveRigSpec: CatOrangeRigSpec.study,
+            aliveSeed: 123,
+          ),
+        ),
+      ),
+    );
+    await waitForAliveAssets(state, expectedInfos: 14);
+    expect(state.hasAliveAssets, isTrue);
+    expect(state.aliveOwnedInfoCount, 14, reason: 'study rig owns body+2 ears+tail+10 eye textures');
+
+    // Rapid switch to non-orange (null rigSpec) and unmount cleanly.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 260,
+          height: 260,
+          child: InteractiveCatMesh(
+            hitZoneKey: const ValueKey('test-hit-zone'),
+            assetPath: 'assets/images/v2/cats/cat_calico_study.png',
+            profile: CatPoseProfile.forCat('calico', pose: CatMeshPose.study),
+            aliveRigSpec: null,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(state.hasAliveAssets, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cancelling CatOrangeRigAssets.load mid-flight disposes without error', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: SizedBox(width: 120, height: 120)));
+    final ctx = tester.element(find.byType(SizedBox));
+    var cancelled = false;
+    Object? caught;
+    await tester.runAsync(() async {
+      final fut = CatOrangeRigAssets.load(
+        CatOrangeRigSpec.home,
+        createLocalImageConfiguration(ctx),
+        isCancelled: () => cancelled,
+      );
+      cancelled = true;
+      try {
+        await fut;
+      } catch (e) {
+        caught = e;
+      }
+    });
+    expect(caught, isNotNull, reason: 'cancelled async load should abort cleanly and release partial clones');
     expect(tester.takeException(), isNull);
   });
 }
