@@ -57,6 +57,7 @@ type Store interface {
 	StartFocus(userID int64, tag, mode string, targetMinutes int) (domain.FocusSession, error)
 	FinishFocus(userID, sessionID int64, now time.Time) (domain.FocusSession, domain.User, *domain.Cat, error)
 	AbortFocus(userID, sessionID int64) (domain.FocusSession, error)
+	GetFocusWeek(userID int64, now time.Time) (domain.FocusWeek, error)
 
 	ListShopItems() ([]domain.ShopItem, error)
 	ListInventory(userID int64) ([]domain.InventoryItem, error)

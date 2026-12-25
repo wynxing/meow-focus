@@ -541,13 +541,7 @@ func (m *MemoryStore) FinishFocus(userID, sessionID int64, now time.Time) (domai
 		return domain.FocusSession{}, domain.User{}, nil, fmt.Errorf("%w: session already finalized", ErrInvalidInput)
 	}
 
-	actualMinutes := int(now.Sub(sess.StartedAt) / time.Minute)
-	if actualMinutes < 0 {
-		actualMinutes = 0
-	}
-	if actualMinutes > domain.MaxFocusMinutesOnce {
-		actualMinutes = domain.MaxFocusMinutesOnce
-	}
+	actualMinutes := domain.EffectiveFocusMinutes(*sess, now)
 
 	isDualSync := m.hasDualSyncOverlapLocked(sess, now)
 	u := m.users[userID]
@@ -597,6 +591,14 @@ func (m *MemoryStore) AbortFocus(userID, sessionID int64) (domain.FocusSession, 
 	if sess.UserID != userID {
 		return domain.FocusSession{}, ErrForbidden
 	}
+	// Cancellation may be retried after a lost response, but must never
+	// overwrite a completed settlement or the original cancellation time.
+	if sess.Status == "aborted" {
+		return *sess, nil
+	}
+	if sess.Status != "running" {
+		return domain.FocusSession{}, fmt.Errorf("%w: session already finalized", ErrInvalidInput)
+	}
 	now := time.Now().UTC()
 	sess.Status = "aborted"
 	sess.EndedAt = &now
@@ -644,11 +646,6 @@ func (m *MemoryStore) BuyShopItem(userID int64, itemID string, quantity int) (do
 	}
 
 	u := m.users[userID]
-	totalCost := item.Price * quantity
-	if u.Coins < totalCost {
-		return domain.User{}, domain.InventoryItem{}, ErrInsufficientCoins
-	}
-
 	isUnique := item.Category == "decor" || item.Category == "toy"
 	invMap := m.inventory[cp.ID]
 	entry := invMap[itemID]
@@ -657,8 +654,13 @@ func (m *MemoryStore) BuyShopItem(userID int64, itemID string, quantity int) (do
 			return domain.User{}, domain.InventoryItem{}, ErrAlreadyOwned
 		}
 		quantity = 1
-		totalCost = item.Price
 	}
+	// Compare quantity before multiplication so an oversized request cannot
+	// overflow the integer cost and turn a purchase into a coin credit.
+	if quantity > u.Coins/item.Price {
+		return domain.User{}, domain.InventoryItem{}, ErrInsufficientCoins
+	}
+	totalCost := item.Price * quantity
 
 	now := time.Now().UTC()
 	u.Coins -= totalCost
@@ -777,22 +779,7 @@ func (m *MemoryStore) hasDualSyncOverlapLocked(sess *domain.FocusSession, finish
 		if other.ID == sess.ID || other.UserID == sess.UserID || other.CoupleID == nil || *other.CoupleID != *sess.CoupleID {
 			continue
 		}
-		if other.Status == "aborted" {
-			continue
-		}
-		overlapStart := sess.StartedAt
-		if other.StartedAt.After(overlapStart) {
-			overlapStart = other.StartedAt
-		}
-		otherEnd := finishTime
-		if other.EndedAt != nil {
-			otherEnd = *other.EndedAt
-		}
-		overlapEnd := finishTime
-		if otherEnd.Before(overlapEnd) {
-			overlapEnd = otherEnd
-		}
-		if int(overlapEnd.Sub(overlapStart)/time.Minute) >= domain.DualSyncMinOverlap {
+		if domain.HasEffectiveFocusOverlap(*sess, *other, finishTime) {
 			return true
 		}
 	}
