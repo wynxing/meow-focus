@@ -19,6 +19,11 @@ Guidance for coding agents working in this repository.
 - Never report unexecuted tests, device runs, or cloud builds as verified. State unchecked areas explicitly.
 - When changing UI or user-visible copy, keep the layout guards, copy guard, progressive-disclosure tests, and golden baselines in sync (`flutter test --update-goldens` when visuals change).
 
+## Cat animation experiments
+
+- Read [the development roadmap and animation regression history](docs/DEVELOPMENT_ROADMAP.md) before changing cat rendering. The local-layer rig experiment (`d2d9129`) repeatedly exposed ear/tail seams; `fee9f62` restored the intact-master continuous mesh to preserve the contour. This is a baseline for comparison, not a ban on trying improved rendering techniques on an experimental branch.
+- Preserve the original masters and known-good behavior until the new approach has passed both home and study pose checks: contour continuity, planted paw/contact anchors, extreme and combined movement, slow swipes vs localized dwell, reduced motion, and image-handle lifecycle. Run the existing contour, rig, interaction and layout tests and capture motion evidence; do not blindly regenerate goldens.
+
 ## Repository layout and commands
 
 - `mobile/`: Flutter client (Android is the verified target). Native shell directories (`android/`, `ios/`) are not committed. To build or run locally:

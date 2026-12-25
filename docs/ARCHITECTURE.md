@@ -61,7 +61,7 @@ server/
 │   ├── realtime/                Hub（按 coupleID 订阅广播）
 │   ├── jobs/                    RunHungerTicker（自然饥饿与冷静期到期归档）
 │   └── store/                   Store 接口、MemoryStore、PostgresStore
-└── migrations/                  001_init … 004_focus_running_unique + 002_seed_shop，go:embed 启动时自动执行
+└── migrations/                  001_init … 005_focus_weekly_index，go:embed 启动时自动执行
 ```
 
 - **存储模式**：`STORE_DRIVER=auto`（默认）在显式设置 `DATABASE_URL` 时用 Postgres，否则用内存存储；`postgres` 模式下强制要求非默认 `JWT_SECRET`。`MemoryStore` 用互斥锁保证并发安全，`PostgresStore` 用事务锁（couples → users → inventory）处理并发喂食/购买/解绑等竞态。
@@ -69,9 +69,12 @@ server/
   - 认证：`POST /auth/login`、`GET /auth/me`
   - 关系：`POST /couples/adopt`、`POST /couples/pair`、`POST /couples/unbind`、`POST /couples/unbind/cancel`、`GET /couples/dashboard`
   - 猫咪：`GET /cat`、`POST /cat/feed`、`POST /cat/pet`、`POST /cat/nudge`、`POST /cat/vacation`
-  - 专注：`POST /focus/start`、`POST /focus/finish`、`POST /focus/abort`
+  - 专注：`POST /focus/start`、`POST /focus/finish`、`POST /focus/abort`、`GET /focus/weekly`
   - 商店：`GET /shop/items`、`POST /shop/buy`、`POST /shop/decor/equip`
   - 实时：`GET /realtime/stream`（`text/event-stream`，按 `coupleID` 推送事件）
+- **专注生命周期**：只有 running 可以完成或取消；已完成的会话拒绝迟到的取消（400），重复取消已取消的会话返回原记录，不变更结束时间。倒计时按真实已用时间与目标时长的较小值结算，正计时仍有单次 120 分钟上限；同频使用双方受限后的有效时间窗口，不把晚结算的网络/后台等待算进去。
+- **商店购买**：唯一装扮/玩具数量固定为 1，优先判断是否已拥有；消耗品在乘法前校验数量是否可负担，避免超大数量使整数成本溢出。
+- **个人周统计**：`GET /api/v1/focus/weekly` 需 Bearer token，返回 `{"timezone":"UTC","days":[{"date":"YYYY-MM-DD","minutes":0,"sessions":0,"coins":0,"dual_sync_sessions":0},...]}`。日期为 UTC 今日及前六天，按结束日归账，七天有序且无记录补零；仅统计当前登录用户已完成且实际分钟数 > 0 的会话，排除未来结束时间，不依赖会被重置的日计数。客户端展示与双人共享周报仍待后续接入。
 - **错误约定**：错误体 `{"error":"..."}`；常见码如 `user has no active couple or cat`（422，客户端映射为未配对并清空家具）、`insufficient coins`（映射为金币不够）。
 
 ## 4. 测试结构与 CI
