@@ -93,7 +93,7 @@ flutter test --update-goldens # 改 UI / 文案后重新生成基准图
 - **CI**（`.github/workflows/ci.yml`）：PR 到 `main` 与 push `main` 时触发。`server-ci` 跑 `go test -v -race ./...`（含 PostgreSQL 16 集成测试），`mobile-ci` 跑 `flutter analyze` + `flutter test`。
 - **发版**（`.github/workflows/release.yml`）：推送 `v*` 标签（或在 Actions 手动 `Run workflow`）触发。流程会跑 Go 测试并编 Linux 服务端二进制、生成 Android 工程并 patch 清单、跑 Flutter analyze/test、`flutter build apk --release`，最后附带 SHA-256 校验文件发布到 GitHub Releases。
 
-当前源代码版本 `mobile/pubspec.yaml` 为 `1.0.4+13`，对应 [v1.0.4](https://github.com/wynxing/meow-focus/releases/tag/v1.0.4)（通过发布构建后提供安卓 APK 与 Linux 服务端二进制）。版本历史见 [CHANGELOG.md](CHANGELOG.md)。
+当前源代码版本 `mobile/pubspec.yaml` 为 `1.0.5+14`，对应 [v1.0.5](https://github.com/wynxing/meow-focus/releases/tag/v1.0.5)（通过发布构建后提供安卓 APK 与 Linux 服务端二进制）。版本历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 相关文档
 
