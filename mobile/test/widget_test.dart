@@ -159,6 +159,11 @@ void main() {
     final once = patchAndroidManifestXml(raw);
     expect(once, contains('android.permission.INTERNET'));
     expect(once, contains('android:usesCleartextTraffic="true"'));
+    expect(once, contains('android.permission.REQUEST_INSTALL_PACKAGES'));
+    expect(once, contains('androidx.core.content.FileProvider'));
+    expect(once, contains(r'${applicationId}.updatefiles'));
+    expect(once, contains('android:exported="false"'));
+
     expect(once, contains('android:label="喵时 MeowFocus"'));
     expect(patchAndroidManifestXml(once), equals(once));
   });

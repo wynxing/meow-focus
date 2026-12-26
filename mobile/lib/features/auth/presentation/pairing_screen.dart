@@ -9,6 +9,7 @@ import '../../../core/assets/asset_manifest.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/paper_ui.dart';
+import '../../../core/update/update_panel.dart';
 
 class PairingScreen extends ConsumerStatefulWidget {
   const PairingScreen({super.key});
@@ -356,6 +357,8 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                                 context.go('/room');
                               },
                       ),
+                      const SizedBox(height: 20),
+                      const UpdatePanel(),
                     ],
                   ),
                 ),

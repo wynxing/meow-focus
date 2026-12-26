@@ -13,8 +13,19 @@ void main() {
   final patched = patchAndroidManifestXml(original);
   if (patched != original) {
     file.writeAsStringSync(patched);
-    stdout.writeln('Patched ${file.path} with INTERNET permission, cleartext traffic, and app label.');
+    stdout.writeln(
+      'Patched ${file.path} with INTERNET permission, cleartext traffic, and app label.',
+    );
   } else {
     stdout.writeln('${file.path} already configured.');
   }
+  final source = Directory('tool/android_update');
+  final activity = File(
+    'android/app/src/main/kotlin/com/wynxing/meow_focus/MainActivity.kt',
+  );
+  final paths = File('android/app/src/main/res/xml/update_paths.xml');
+  activity.parent.createSync(recursive: true);
+  paths.parent.createSync(recursive: true);
+  File('${source.path}/MainActivity.kt').copySync(activity.path);
+  File('${source.path}/update_paths.xml').copySync(paths.path);
 }

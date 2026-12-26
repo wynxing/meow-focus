@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (for example v0.1.0; defaults to v0.1.0 if empty)'
+        description: 'Release tag matching mobile/pubspec.yaml (for example v1.0.5)'
         required: false
-        default: 'v0.1.0'
+        default: ''
 
 permissions:
   contents: write
@@ -53,17 +53,46 @@ jobs:
           flutter test
           flutter build apk --release
           mkdir -p ../dist
-          cp build/app/outputs/flutter-apk/app-release.apk ../dist/meow-focus-android.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../dist/meow-focus-unsigned-input.apk
+
+      - name: Sign with permanent Android release key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_RELEASE_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          for v in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ANDROID_RELEASE_CERT_SHA256; do
+            if [ -z "${!v}" ]; then echo "::error::Missing permanent release signing configuration: $v"; exit 1; fi
+          done
+          umask 077
+          KEYSTORE="$(mktemp "$RUNNER_TEMP/meow-signing.XXXXXX")"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --v4-signing-enabled false --out dist/meow-focus-android.apk dist/meow-focus-unsigned-input.apk
+          ACTUAL="$("$APKSIGNER" verify --verbose --print-certs dist/meow-focus-android.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          EXPECTED="$(printf '%s' "$ANDROID_RELEASE_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          test -n "$ACTUAL" && test "$ACTUAL" = "$EXPECTED" || { echo "::error::Unexpected Android release certificate"; exit 1; }
+          rm -f dist/meow-focus-unsigned-input.apk
 
       - name: Resolve tag and generate SHA-256 checksums
         id: meta
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
-          TAG="${{ inputs.tag }}"
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${{ github.ref_name }}"
+          TAG="$REQUESTED_TAG"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
           fi
-          if [ -z "$TAG" ]; then
-            TAG="v0.1.0"
+          VERSION="$(sed -n 's/^version: \([^+]*\)+.*/\1/p' mobile/pubspec.yaml)"
+          if [ "$TAG" != "v$VERSION" ] || [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag must match pubspec version"; exit 1
           fi
           mv dist/meow-focus-android.apk "dist/meow-focus-${TAG}-android.apk"
           mv dist/meow-focus-server-linux-amd64 "dist/meow-focus-${TAG}-server-linux-amd64"
@@ -78,7 +107,8 @@ jobs:
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            echo "::error::Release already exists; do not overwrite signed release assets"
+            exit 1
           else
             gh release create "$TAG" dist/* \
               --title "MeowFocus $TAG" \
