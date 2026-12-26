@@ -108,3 +108,7 @@ flutter test --update-goldens # 改 UI / 文案后重新生成基准图
 本项目代码采用 [MIT License](LICENSE)。
 
 `mobile/assets/fonts/` 下的 `MeowSans` 字体（Noto Sans SC 子集）继续遵循 **SIL Open Font License 1.1**，详见 [OFL.txt](mobile/assets/fonts/OFL.txt)。
+
+### Android 应用内更新
+
+新增「配对设置 → 应用更新」；固定签名配置、旧版本迁移和验收见 [Android 应用内更新](docs/ANDROID_IN_APP_UPDATE.md)。

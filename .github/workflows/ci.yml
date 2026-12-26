@@ -73,6 +73,14 @@ jobs:
       - name: Run Flutter widget, layout guard and golden tests
         run: flutter test
 
+      - name: Compile Android native updater
+        run: |
+          if [ ! -d android ]; then
+            flutter create . --platforms=android --org com.wynxing --project-name meow_focus
+          fi
+          dart run tool/patch_android_manifest.dart
+          flutter build apk --debug
+
       - name: Upload golden failure images
         if: failure()
         uses: actions/upload-artifact@v4

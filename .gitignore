@@ -31,3 +31,8 @@ mobile/test/goldens/windows/
 mobile/test/goldens/linux/
 mobile/test/goldens/macos/
 mobile/test/failures/
+
+# Android signing material (never commit keys)
+*.jks
+*.keystore
+**/key.properties
