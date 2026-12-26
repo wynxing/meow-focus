@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
 
+// Defer standalone material_ui migration until plugin ecosystem stabilizes.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meow_focus/core/widgets/cat_orange_alive_rig.dart';
