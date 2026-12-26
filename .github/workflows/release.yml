@@ -18,8 +18,10 @@ jobs:
   build-and-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout exact release tag
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref || format('refs/tags/{0}', inputs.tag) }}
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -76,9 +78,30 @@ jobs:
           "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
             --v4-signing-enabled false --out dist/meow-focus-android.apk dist/meow-focus-unsigned-input.apk
-          ACTUAL="$("$APKSIGNER" verify --verbose --print-certs dist/meow-focus-android.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          "$APKSIGNER" verify --verbose --print-certs dist/meow-focus-android.apk
           EXPECTED="$(printf '%s' "$ANDROID_RELEASE_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          test -n "$ACTUAL" && test "$ACTUAL" = "$EXPECTED" || { echo "::error::Unexpected Android release certificate"; exit 1; }
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          APKSIGNER_JAR="$(dirname "$APKSIGNER")/lib/apksigner.jar"
+          test -f "$APKSIGNER_JAR"
+          cat > "$RUNNER_TEMP/VerifyReleaseSigner.java" <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.security.MessageDigest;
+          import java.util.HexFormat;
+          class VerifyReleaseSigner {
+              public static void main(String[] args) throws Exception {
+                  var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+                  var certs = result.getSignerCertificates();
+                  if (!result.isVerified() || certs.size() != 1 || !result.isVerifiedUsingV2Scheme())
+                      throw new IllegalStateException("APK must verify with exactly one signer and v2 signature");
+                  String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(certs.get(0).getEncoded()));
+                  System.out.println("Verified signing certificate SHA-256: " + digest);
+                  if (!digest.equals(args[1]))
+                      throw new IllegalStateException("Unexpected Android release certificate");
+              }
+          }
+          JAVA
+          java --class-path "$APKSIGNER_JAR" "$RUNNER_TEMP/VerifyReleaseSigner.java" dist/meow-focus-android.apk "$EXPECTED"
           rm -f dist/meow-focus-unsigned-input.apk
 
       - name: Resolve tag and generate SHA-256 checksums
@@ -113,5 +136,5 @@ jobs:
             gh release create "$TAG" dist/* \
               --title "MeowFocus $TAG" \
               --notes "Automated cloud build for MeowFocus ($TAG): Android APK and Linux Go API binary with SHA-256 checksums." \
-              --target "${{ github.sha }}"
+              --target "$(git rev-parse HEAD)"
           fi
