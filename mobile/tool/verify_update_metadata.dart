@@ -1,3 +1,6 @@
+// Standalone Dart verification intentionally runs without Flutter package resolution.
+// ignore_for_file: avoid_relative_lib_imports
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -66,7 +69,7 @@ void main(List<String> args) {
       '1.0.3',
     );
     check(actual?.tag == 'v1.0.4', 'real GitHub release metadata');
-    print('Live v1.0.4 release schema accepted');
+    stdout.writeln('Live v1.0.4 release schema accepted');
   }
-  print('All release metadata and manifest checks passed');
+  stdout.writeln('All release metadata and manifest checks passed');
 }
