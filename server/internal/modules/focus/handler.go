@@ -13,6 +13,20 @@ func RegisterRoutes(mux *http.ServeMux, st store.Store, hub *realtime.Hub, nowFn
 	if nowFn == nil {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
+	mux.HandleFunc("GET /api/v1/focus/weekly", func(w http.ResponseWriter, r *http.Request) {
+		userID, err := httpx.RequireUserID(r)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		week, err := st.GetFocusWeek(userID, nowFn())
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, week)
+	})
+
 	mux.HandleFunc("POST /api/v1/focus/start", func(w http.ResponseWriter, r *http.Request) {
 		userID, err := httpx.RequireUserID(r)
 		if err != nil {

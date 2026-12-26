@@ -774,13 +774,7 @@ func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (dom
 			return fmt.Errorf("%w: session already finalized", ErrInvalidInput)
 		}
 
-		actualMinutes := int(now.Sub(sess.StartedAt) / time.Minute)
-		if actualMinutes < 0 {
-			actualMinutes = 0
-		}
-		if actualMinutes > domain.MaxFocusMinutesOnce {
-			actualMinutes = domain.MaxFocusMinutesOnce
-		}
+		actualMinutes := domain.EffectiveFocusMinutes(sess, now)
 
 		isDualSync, err := p.hasDualSyncOverlapTx(ctx, tx, sess, now)
 		if err != nil {
@@ -869,6 +863,14 @@ func (p *PostgresStore) AbortFocus(userID, sessionID int64) (domain.FocusSession
 		}
 		if sess.UserID != userID {
 			return ErrForbidden
+		}
+		// The row lock serializes finish and abort. A retry of an aborted
+		// session is harmless; a completed session cannot transition again.
+		if sess.Status == "aborted" {
+			return nil
+		}
+		if sess.Status != "running" {
+			return fmt.Errorf("%w: session already finalized", ErrInvalidInput)
 		}
 		updatedRow := tx.QueryRowContext(ctx, `
 			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
@@ -990,10 +992,11 @@ func (p *PostgresStore) BuyShopItem(userID int64, itemID string, quantity int) (
 			}
 		}
 
-		totalCost := item.Price * quantity
-		if u.Coins < totalCost {
+		// Check affordability without multiplying untrusted quantities first.
+		if quantity > u.Coins/item.Price {
 			return ErrInsufficientCoins
 		}
+		totalCost := item.Price * quantity
 		u.Coins -= totalCost
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET coins = $1 WHERE id = $2`, u.Coins, u.ID); err != nil {
 			return err
@@ -1217,7 +1220,7 @@ func (p *PostgresStore) hasDualSyncOverlapTx(ctx context.Context, tx *sql.Tx, se
 		return false, nil
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT started_at, ended_at FROM focus_sessions
+		SELECT started_at, ended_at, mode, target_minutes, status FROM focus_sessions
 		WHERE couple_id = $1 AND user_id <> $2 AND id <> $3 AND status <> 'aborted'`,
 		*sess.CoupleID, sess.UserID, sess.ID,
 	)
@@ -1227,24 +1230,15 @@ func (p *PostgresStore) hasDualSyncOverlapTx(ctx context.Context, tx *sql.Tx, se
 	defer rows.Close()
 
 	for rows.Next() {
-		var otherStart time.Time
-		var otherEndNull sql.NullTime
-		if err := rows.Scan(&otherStart, &otherEndNull); err != nil {
+		var other domain.FocusSession
+		var otherEnd sql.NullTime
+		if err := rows.Scan(&other.StartedAt, &otherEnd, &other.Mode, &other.TargetMinutes, &other.Status); err != nil {
 			return false, err
 		}
-		otherEnd := finishTime
-		if otherEndNull.Valid {
-			otherEnd = otherEndNull.Time
+		if otherEnd.Valid {
+			other.EndedAt = &otherEnd.Time
 		}
-		overlapStart := sess.StartedAt
-		if otherStart.After(overlapStart) {
-			overlapStart = otherStart
-		}
-		overlapEnd := finishTime
-		if otherEnd.Before(overlapEnd) {
-			overlapEnd = otherEnd
-		}
-		if int(overlapEnd.Sub(overlapStart)/time.Minute) >= domain.DualSyncMinOverlap {
+		if domain.HasEffectiveFocusOverlap(sess, other, finishTime) {
 			return true, nil
 		}
 	}

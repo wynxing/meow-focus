@@ -1386,7 +1386,7 @@ class InteractiveCatMesh extends StatefulWidget {
   final bool isotropicBreath;
   final bool Function(Offset localPos, Offset catUv)? isOccluded;
 
-  /// Optional articulated orange-cat rig (null for all other breeds).
+  /// Optional articulated per-breed rig (null for unsupported sprites).
   final CatOrangeRigSpec? aliveRigSpec;
 
   /// Optional fixed RNG seed used strictly for deterministic tests/demos.
@@ -1446,7 +1446,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   /// Exposes the current physics snapshot for automated inspection/tests.
   CatSoftMeshSnapshot get currentSnapshot => _sim.snapshot();
 
-  /// Exposes the current orange-cat alive rig snapshot (rest for other breeds).
+  /// Exposes the current alive rig snapshot (rest for unsupported sprites).
   CatOrangeAliveSnapshot get currentAliveSnapshot =>
       _aliveSim?.snapshot() ?? CatOrangeAliveSnapshot.rest;
 
@@ -1538,33 +1538,31 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     }
     if (oldWidget.aliveRigSpec != widget.aliveRigSpec ||
         oldWidget.aliveSeed != widget.aliveSeed) {
-      if (widget.aliveRigSpec == null) {
+      final nextSpec = widget.aliveRigSpec;
+      // A home-to-home breed switch is just as much a texture change as
+      // switching poses. Invalidate in-flight loads and never retain the
+      // previous breed's eye overlays or body shader.
+      if (oldWidget.aliveRigSpec != nextSpec) {
         _aliveLoadToken++;
-        _loadingAlivePose = null;
-        _aliveSim = null;
+        _loadingAliveSpec = null;
         _aliveAssets?.dispose();
         _aliveAssets = null;
+      }
+      if (nextSpec == null) {
+        _aliveSim = null;
       } else {
-        if (_aliveSim == null || oldWidget.aliveSeed != widget.aliveSeed) {
-          _aliveSim = CatOrangeAliveSimulation(
-            spec: widget.aliveRigSpec!,
-            seed: widget.aliveSeed,
-          );
-        } else {
-          _aliveSim!.updateSpec(widget.aliveRigSpec!);
-        }
+        _aliveSim = CatOrangeAliveSimulation(
+          spec: nextSpec,
+          seed: widget.aliveSeed,
+        );
         _aliveSim!.setIdleEnabled(!_reduceMotion && _appResumed);
-        if (_aliveAssets != null && _aliveAssets!.spec.pose != widget.aliveRigSpec!.pose) {
-          _aliveAssets?.dispose();
-          _aliveAssets = null;
-        }
         _resolveAliveAssets();
         if (_shouldRunAliveTicker) _ensureTickerRunning();
       }
     }
   }
 
-  CatMeshPose? _loadingAlivePose;
+  CatOrangeRigSpec? _loadingAliveSpec;
   ImageInfo? _imageInfo;
   Duration? _lastPointerMoveTime;
 
@@ -1575,32 +1573,35 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   bool get hasAliveAssets => _aliveAssets != null;
 
   @visibleForTesting
+  CatOrangeRigSpec? get loadedAliveSpec => _aliveAssets?.spec;
+
+  @visibleForTesting
   bool get hasOwnedBaseImageInfo => _imageInfo != null;
 
   void _resolveAliveAssets() {
     final spec = widget.aliveRigSpec;
     if (spec == null) return;
-    if (_aliveAssets != null && _aliveAssets!.spec.pose == spec.pose) return;
-    if (_loadingAlivePose == spec.pose) return;
+    if (_aliveAssets != null && identical(_aliveAssets!.spec, spec)) return;
+    if (identical(_loadingAliveSpec, spec)) return;
     final token = ++_aliveLoadToken;
-    _loadingAlivePose = spec.pose;
+    _loadingAliveSpec = spec;
     final config = createLocalImageConfiguration(context);
     CatOrangeRigAssets.load(
       spec,
       config,
       isCancelled: () => !mounted || token != _aliveLoadToken,
     ).then((loaded) {
-      if (!mounted || token != _aliveLoadToken) {
+      if (!mounted || token != _aliveLoadToken || !identical(widget.aliveRigSpec, spec)) {
         loaded.dispose();
         return;
       }
-      _loadingAlivePose = null;
+      _loadingAliveSpec = null;
       setState(() {
         _aliveAssets?.dispose();
         _aliveAssets = loaded;
       });
     }, onError: (_) {
-      if (token == _aliveLoadToken) _loadingAlivePose = null;
+      if (token == _aliveLoadToken) _loadingAliveSpec = null;
       // Fall back gracefully to standard single-sprite soft mesh on load error.
     });
   }
@@ -1642,6 +1643,9 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     if (_loadedAsset == widget.assetPath && _imageStream != null) return;
     _loadedAsset = widget.assetPath;
     _detachImageStream();
+    // While new pixels decode, use Image.asset's fallback instead of showing
+    // the preceding breed through a newly loaded rig.
+    _updateCachedImageInfo(null);
     final provider =
         widget.debugImageProviderBuilder?.call(widget.assetPath) ?? AssetImage(widget.assetPath);
     final stream = provider.resolve(createLocalImageConfiguration(context));
@@ -1789,7 +1793,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _aliveLoadToken++;
-    _loadingAlivePose = null;
+    _loadingAliveSpec = null;
     _aliveAssets?.dispose();
     _aliveAssets = null;
     _detachImageStream();
@@ -1828,7 +1832,9 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
             final breath = 1.0 + widget.breathScale * math.sin(breathVal * math.pi);
 
             final aliveSnap = _aliveSim?.snapshot() ?? CatOrangeAliveSnapshot.rest;
-            final core = _image != null && _aliveAssets != null && _aliveSim != null
+            final core = _image != null && _aliveAssets != null && _aliveSim != null &&
+                    identical(_aliveAssets!.spec, widget.aliveRigSpec) &&
+                    _aliveAssets!.spec.bodyAsset == widget.assetPath
                 ? CustomPaint(
                     key: ValueKey('cat-orange-alive-${widget.profile.pose.name}'),
                     painter: CatOrangeAlivePainter(

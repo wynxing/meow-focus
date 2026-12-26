@@ -67,13 +67,21 @@ void _advance(CatOrangeAliveSimulation sim, double seconds, {double dt = 1 / 60}
 void main() {
   setUpAll(loadMeowFonts);
 
-  test('orange rig spec applies only to orange breed; all other breeds stay untouched', () {
-    expect(CatOrangeRigSpec.forCat('orange', pose: CatMeshPose.home), isNotNull);
-    expect(CatOrangeRigSpec.forCat('orange', pose: CatMeshPose.study), isNotNull);
-    for (final other in const ['calico', 'ragdoll', 'siamese', 'british_shorthair']) {
-      expect(CatOrangeRigSpec.forCat(other, pose: CatMeshPose.home), isNull);
-      expect(CatOrangeRigSpec.forCat(other, pose: CatMeshPose.study), isNull);
+  test('all five breeds own distinct rig specs for both poses', () {
+    expect(CatOrangeRigSpec.forCat('orange', pose: CatMeshPose.home), same(CatOrangeRigSpec.home));
+    expect(CatOrangeRigSpec.forCat('orange', pose: CatMeshPose.study), same(CatOrangeRigSpec.study));
+    for (final breed in const ['calico', 'ragdoll', 'siamese', 'british_shorthair']) {
+      for (final pose in CatMeshPose.values) {
+        final spec = CatOrangeRigSpec.forCat(breed, pose: pose)!;
+        expect(spec.breed, breed);
+        expect(spec.pose, pose);
+        expect(spec.bodyAsset, contains('cat_${breed}_${pose.name}.png'));
+        expect(spec.leftEye.irisAsset, contains('breed_rig/${breed}_${pose.name}_eye_left'));
+        expect(spec.rightEye.irisAsset, contains('breed_rig/${breed}_${pose.name}_eye_right'));
+        expect(CatOrangeRigSpec.forCat(breed, pose: pose), same(spec));
+      }
     }
+    expect(CatOrangeRigSpec.forCat('unknown', pose: CatMeshPose.home), isNull);
   });
 
   test('alive simulation keeps initial quiet pause for goldens then runs natural blink, independent ears, and tail sway', () {
@@ -207,7 +215,7 @@ void main() {
     expect(sw.elapsedMilliseconds, lessThan(250), reason: '360 alive-rig ticks should stay negligible');
   });
 
-  testWidgets('disableAnimations pauses alive ticker; non-orange breed keeps ticker stopped', (tester) async {
+  testWidgets('disableAnimations pauses alive ticker for all breeds', (tester) async {
     final base = roomPairedDay();
 
     // 1. Orange cat with disableAnimations: true stops ticker when idle.
@@ -228,7 +236,7 @@ void main() {
     final orangeState = tester.state<InteractiveCatMeshState>(find.byType(InteractiveCatMesh));
     expect(orangeState.isTickerActive, isFalse, reason: 'reduced motion must pause idle ticker');
 
-    // 2. Non-orange breed (calico) never starts idle alive ticker.
+    // 2. Calico now starts the same idle rig when motion is enabled.
     final calico = base.copyWith(
       cat: CatState(
         id: base.cat.id,
@@ -255,7 +263,24 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     final calicoState = tester.state<InteractiveCatMeshState>(find.byType(InteractiveCatMesh));
-    expect(calicoState.isTickerActive, isFalse, reason: 'other breeds must keep idle ticker stopped');
+    expect(calicoState.isTickerActive, isTrue, reason: 'adapted breeds run the alive rig');
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: ProviderScope(
+          overrides: [
+            soundServiceProvider.overrideWithValue(NoopSoundService()),
+            appControllerProvider.overrideWith((_) => SeededAppController(calico)),
+          ],
+          child: const MaterialApp(home: RoomScreen()),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    final reducedCalico = tester.state<InteractiveCatMeshState>(find.byType(InteractiveCatMesh));
+    expect(reducedCalico.isTickerActive, isFalse, reason: 'adapted breeds respect reduced motion');
+
   });
 
   testWidgets('app lifecycle pause stops orange alive ticker and resume restarts it', (tester) async {
@@ -505,7 +530,7 @@ void main() {
     expect(state.hasAliveAssets, isTrue);
     expect(state.aliveOwnedInfoCount, 7, reason: 'study rig owns original + six eye textures');
 
-    // Rapid switch to non-orange (null rigSpec) and unmount cleanly.
+    // Rapid switch to explicitly disabled rigSpec and unmount cleanly.
     await tester.pumpWidget(
       MaterialApp(
         home: SizedBox(

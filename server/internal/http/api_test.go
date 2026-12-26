@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wynxing/meow-focus/server/internal/domain"
 	"github.com/wynxing/meow-focus/server/internal/realtime"
 	"github.com/wynxing/meow-focus/server/internal/store"
 )
@@ -74,6 +75,20 @@ func TestEndToEndCoupleLoop(t *testing.T) {
 	})
 	if finished.User.Coins != 25 || finished.Cat.Satiety != 68 {
 		t.Fatalf("unexpected focus finish result: coins=%d satiety=%d", finished.User.Coins, finished.Cat.Satiety)
+	}
+
+	// A delayed cancellation must not rewrite the completed settlement.
+	abortBody, _ := json.Marshal(map[string]any{"session_id": started.Session.ID})
+	abortReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/focus/abort", bytes.NewReader(abortBody))
+	abortReq.Header.Set("Content-Type", "application/json")
+	abortReq.Header.Set("Authorization", "Bearer "+userA.Token)
+	abortResp, err := http.DefaultClient.Do(abortReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abortResp.Body.Close()
+	if abortResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on abort of completed focus, got %d", abortResp.StatusCode)
 	}
 
 	_ = mustPost[map[string]any](t, ts.URL+"/api/v1/shop/buy", userA.Token, map[string]any{
@@ -290,6 +305,63 @@ func TestUnbindCancelAndUniqueDecorEquip(t *testing.T) {
 	})
 	if equipped.Inventory.IsEquipped {
 		t.Fatalf("expected toy_feather to unequip cleanly")
+	}
+}
+
+func TestWeeklyFocusAuthAndOwnHistory(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st := store.NewMemoryStore()
+	hub := realtime.NewHub(logger)
+	now := time.Now().UTC()
+	ts := httptest.NewServer(NewRouterWithClock(logger, st, hub, "test-secret", func() time.Time { return now }))
+	defer ts.Close()
+
+	login := func(nickname string) string {
+		return mustPost[struct {
+			Token string `json:"token"`
+		}](t, ts.URL+"/api/v1/auth/login", "", map[string]any{"nickname": nickname}).Token
+	}
+	own, other := login("周报本人"), login("周报另一人")
+	settle := func(token string, minutes int) {
+		start := mustPost[struct {
+			Session domain.FocusSession `json:"session"`
+		}](t, ts.URL+"/api/v1/focus/start", token, map[string]any{"target_minutes": minutes, "mode": "countdown"})
+		now = start.Session.StartedAt.Add(time.Duration(minutes) * time.Minute)
+		_ = mustPost[map[string]any](t, ts.URL+"/api/v1/focus/finish", token, map[string]any{"session_id": start.Session.ID})
+	}
+	settle(own, 25)
+	settle(other, 45)
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/focus/weekly", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthorized weekly report status %d", res.StatusCode)
+	}
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/v1/focus/weekly", nil)
+	req.Header.Set("Authorization", "Bearer "+own)
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("weekly report status %d", res.StatusCode)
+	}
+	var week domain.FocusWeek
+	if err := json.NewDecoder(res.Body).Decode(&week); err != nil {
+		t.Fatal(err)
+	}
+	minutes, sessions, coins := 0, 0, 0
+	for _, day := range week.Days {
+		minutes += day.Minutes
+		sessions += day.Sessions
+		coins += day.Coins
+	}
+	if len(week.Days) != 7 || minutes != 25 || sessions != 1 || coins != 25 {
+		t.Fatalf("weekly report includes incorrect or another user's data: %+v", week)
 	}
 }
 
