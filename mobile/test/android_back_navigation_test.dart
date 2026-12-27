@@ -56,6 +56,7 @@ void main() {
     final shopState = tester.state(find.byType(ShopScreen));
 
     await _tab(tester, '我们');
+    await _tab(tester, '我们'); // Re-selecting the active tab adds no history.
     expect(find.byType(CoupleScreen), findsOneWidget);
     await _back(tester);
     expect(_tabIndex(tester), 2);
@@ -95,6 +96,19 @@ void main() {
       expect(_tabIndex(tester), 0);
     },
   );
+
+  testWidgets('room pairing entry returns to the original room', (
+    tester,
+  ) async {
+    appRouter.go('/room');
+    await pumpMeowRoute(tester, seeded: roomOnlineNoCat(), path: '/room');
+    await tester.tap(find.text('去领养或配对'));
+    await _frame(tester);
+    expect(find.byType(PairingScreen), findsOneWidget);
+    await _back(tester);
+    expect(_tabIndex(tester), 0);
+    expect(find.text('去领养或配对'), findsOneWidget);
+  });
 
   testWidgets('direct pairing route without a caller falls back to room', (
     tester,
