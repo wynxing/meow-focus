@@ -1071,7 +1071,9 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
 
   void selectPreset(int minutes) {
     if (state.isRunning || state.isStarting ||
-        minutes < minFocusMinutes || minutes > maxFocusMinutes) return;
+        minutes < minFocusMinutes || minutes > maxFocusMinutes) {
+      return;
+    }
     state = state.copyWith(targetMinutes: minutes, remainingSeconds: minutes * 60);
   }
 
