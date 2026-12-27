@@ -50,42 +50,19 @@ class _HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<_HomeShell> {
-  // A shell branch is not a new Navigator page. Keep a bounded visit history
-  // separately and restore branches through goBranch (not a new route).
-  late final List<int> _history;
   bool _exitDialogOpen = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final index = widget.navigationShell.currentIndex;
-    _history = [0, if (index != 0) index];
-  }
-
-  @override
-  void didUpdateWidget(covariant _HomeShell oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final index = widget.navigationShell.currentIndex;
-    // Also record programmatic navigation, e.g. the room's focus button.
-    // A back navigation has already removed the current history entry.
-    if (_history.last != index) {
-      _history.add(index);
-      if (_history.length > 32) {
-        _history.removeAt(1); // Keep the home fallback at the bottom.
-      }
-    }
-  }
 
   Future<void> _handleBack() async {
     final shell = widget.navigationShell;
-    // Ignore a duplicate press while a branch change is being rendered.
-    if (_history.last != shell.currentIndex || _exitDialogOpen) return;
-    if (_history.length > 1) {
-      _history.removeLast();
-      shell.goBranch(_history.last);
+    if (_exitDialogOpen) return;
+    // Bottom tabs are sibling destinations, not a browser-style history.
+    // Return directly to the primary tab; goBranch keeps each tab's state.
+    // Actual pushed routes and overlays are popped by their Navigator first.
+    if (shell.currentIndex != 0) {
+      shell.goBranch(0);
       return;
     }
-    // Reaching the original home page is not an instruction to close the app.
+    // At the primary tab, require explicit confirmation before leaving.
     // In particular, do not implicitly abort a running focus session.
     _exitDialogOpen = true;
     try {
