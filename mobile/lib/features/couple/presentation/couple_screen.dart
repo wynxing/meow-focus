@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/paper_ui.dart';
+import '../../focus/presentation/focus_week_sheet.dart';
 
 class CoupleScreen extends ConsumerStatefulWidget {
   const CoupleScreen({super.key});
@@ -260,6 +261,15 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                PaperButton(
+                  expand: true,
+                  primary: false,
+                  height: 38,
+                  label: '我的七日专注',
+                  icon: const RisoGlyph(RisoGlyphKind.timer, size: 17),
+                  onPressed: () => showFocusWeekSheet(context),
                 ),
                 const SizedBox(height: 14),
                 if (!hasCoupleOrCat)

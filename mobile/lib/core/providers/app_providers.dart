@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../assets/asset_manifest.dart';
 import '../audio/sound_service.dart';
 import '../models/app_models.dart';
+import '../models/focus_week.dart';
 import '../network/api_client.dart';
 import '../storage/session_storage.dart';
 
@@ -120,6 +122,10 @@ class AppViewState {
   }
 }
 
+/// Binding between a running timer and the connection it started under.
+/// It contains no credentials and must not be persisted as an auth token.
+typedef FocusRunScope = ({bool online, int userId, String serverUrl, int epoch});
+
 class AppController extends StateNotifier<AppViewState> {
   AppController({
     ApiClient? apiClient,
@@ -159,6 +165,13 @@ class AppController extends StateNotifier<AppViewState> {
   Timer? _sseReconnectTimer;
   bool _disposed = false;
   int _connectionEpoch = 0;
+
+  FocusRunScope get focusRunScope => (
+    online: state.isOnline,
+    userId: state.self.userId,
+    serverUrl: state.serverUrl,
+    epoch: _connectionEpoch,
+  );
 
   static PartnerSummary _withNickname(PartnerSummary base, String nickname) {
     return PartnerSummary(
@@ -741,18 +754,24 @@ class AppController extends StateNotifier<AppViewState> {
     required String tag,
     required int targetMinutes,
   }) async {
+    if (targetMinutes < minFocusMinutes || targetMinutes > maxFocusMinutes) {
+      return '专注时长须在 10 到 120 分钟之间';
+    }
     if (!state.isOnline) return null;
+    final scope = focusRunScope;
     try {
       final res = await apiClient.startFocus(
         tag: tag,
         mode: 'countdown',
         targetMinutes: targetMinutes,
       );
+      if (_disposed || focusRunScope != scope) {
+        return '连接已变更，未启动本次计时';
+      }
       final sess = res['session'] as Map<String, dynamic>?;
       final sid = (sess?['id'] as num?)?.toInt();
-      if (sid != null) {
-        state = state.copyWith(activeFocusSessionId: sid);
-      }
+      if (sid == null || sid <= 0) return '后端未返回有效专注记录';
+      state = state.copyWith(activeFocusSessionId: sid);
       return null;
     } catch (e) {
       return ApiClient.describeError(e);
@@ -762,35 +781,78 @@ class AppController extends StateNotifier<AppViewState> {
   Future<void> abortFocusOnServer() async {
     final sid = state.activeFocusSessionId;
     if (!state.isOnline || sid == null) return;
+    final scope = focusRunScope;
     try {
       await apiClient.abortFocus(sid);
     } catch (_) {
       // Ignore abort network error on client teardown
     } finally {
-      state = state.copyWith(clearActiveFocusSession: true);
+      if (!_disposed && focusRunScope == scope && state.activeFocusSessionId == sid) {
+        state = state.copyWith(clearActiveFocusSession: true);
+      }
     }
+  }
+
+  FocusWeek _loadLocalFocusWeek(DateTime now) {
+    final raw = storage.loadLocalFocusWeek();
+    if (raw == null) return FocusWeek.empty(now);
+    final data = jsonDecode(raw);
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid local focus history');
+    }
+    return FocusWeek.fromJson(data).rollTo(now);
+  }
+
+  Future<FocusWeek> fetchPersonalFocusWeek() async {
+    if (!state.isOnline) return _loadLocalFocusWeek(DateTime.now());
+    final epoch = _connectionEpoch;
+    final account = state.self.userId;
+    final token = apiClient.authToken;
+    final url = apiClient.baseUrl;
+    if (token == null || token.isEmpty ||
+        apiClient.currentUserId != account || state.serverUrl != url) {
+      throw StateError('Login required');
+    }
+    final response = await apiClient.fetchFocusWeek();
+    // Prevent a slow response from an old server/account being shown after
+    // the user switches connection or signs out while the report is loading.
+    if (_disposed || epoch != _connectionEpoch || !state.isOnline ||
+        state.self.userId != account || apiClient.authToken != token ||
+        apiClient.baseUrl != url) {
+      throw StateError('Connection changed');
+    }
+    return FocusWeek.fromJson(response);
   }
 
   Future<String> completeFocusSession({
     required int minutes,
     required bool dualSync,
+    bool recordLocalHistory = true,
+    FocusRunScope? runScope,
   }) async {
+    if (_disposed || (runScope != null && runScope != focusRunScope)) {
+      return '连接已变更，本次专注未结算';
+    }
+    if (!recordLocalHistory && state.isOnline) {
+      return '快速结算仅在本地演示模式可用';
+    }
+    if (minutes <= 0 || minutes > maxFocusMinutes) {
+      return '本次专注时长无效';
+    }
     if (state.isOnline) {
+      final scope = focusRunScope;
+      final sid = state.activeFocusSessionId;
+      // Completion must settle the original server session. Starting a new
+      // one at the end of a timer would lose the actual elapsed interval.
+      if (sid == null) return '未找到原专注记录，请重新同步';
       try {
-        var sid = state.activeFocusSessionId;
-        if (sid == null) {
-          final started = await apiClient.startFocus(
-            tag: '学习',
-            mode: 'countdown',
-            targetMinutes: minutes,
-          );
-          sid = (started['session']?['id'] as num?)?.toInt();
-        }
-        if (sid == null) {
-          return '未能创建专注记录';
-        }
         final res = await apiClient.finishFocus(sid);
-        state = state.copyWith(clearActiveFocusSession: true);
+        if (_disposed || focusRunScope != scope) {
+          return '原连接专注已提交，请切回原账号查看';
+        }
+        if (state.activeFocusSessionId == sid) {
+          state = state.copyWith(clearActiveFocusSession: true);
+        }
         await syncFromServer();
 
         final sess = res['session'] as Map<String, dynamic>?;
@@ -801,7 +863,8 @@ class AppController extends StateNotifier<AppViewState> {
             ? '双人同频完成！获得 $earned 金币（1.5倍），猫咪饱腹 -$drain'
             : '专注完成！获得 $earned 金币，猫咪饱腹 -$drain';
       } catch (e) {
-        state = state.copyWith(clearActiveFocusSession: true);
+        // Keep the original session id available for a legitimate retry. A
+        // failed finish must never fall back to creating a new session.
         return ApiClient.describeError(e);
       }
     }
@@ -815,6 +878,19 @@ class AppController extends StateNotifier<AppViewState> {
       cat: state.cat.copyWith(satiety: nextSatiety, visualStatus: visualStatus),
       totalDualSyncs: dualSync ? state.totalDualSyncs + 1 : state.totalDualSyncs,
     );
+    String? historyWarning;
+    if (recordLocalHistory && minutes > 0) {
+      try {
+        final now = DateTime.now();
+        final week = _loadLocalFocusWeek(now).addLocalCompletion(
+          endedAt: now, minutes: minutes, coins: earned,
+        );
+        await storage.saveLocalFocusWeek(jsonEncode(week.toJson()));
+      } catch (_) {
+        historyWarning = '本次奖励已到账，但本机专注记录保存失败';
+      }
+    }
+    if (historyWarning != null) return historyWarning;
     return dualSync
         ? '双人同频完成！获得 $earned 金币（1.5倍），猫咪饱腹 -$drain'
         : '专注完成！获得 $earned 金币，猫咪饱腹 -$drain';
@@ -945,6 +1021,9 @@ final appControllerProvider = StateNotifierProvider<AppController, AppViewState>
   (ref) => AppController(storage: ref.watch(sessionStorageProvider)),
 );
 
+const minFocusMinutes = 10;
+const maxFocusMinutes = 120;
+
 class FocusTimerState {
   const FocusTimerState({
     this.targetMinutes = 25,
@@ -991,7 +1070,8 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   void Function()? _onComplete;
 
   void selectPreset(int minutes) {
-    if (state.isRunning || state.isStarting) return;
+    if (state.isRunning || state.isStarting ||
+        minutes < minFocusMinutes || minutes > maxFocusMinutes) return;
     state = state.copyWith(targetMinutes: minutes, remainingSeconds: minutes * 60);
   }
 

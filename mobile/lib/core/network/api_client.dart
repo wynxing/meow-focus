@@ -264,6 +264,14 @@ class ApiClient {
     return res.data ?? {};
   }
 
+  Future<Map<String, dynamic>> fetchFocusWeek() async {
+    final res = await dio.get<Map<String, dynamic>>(
+      '/focus/weekly',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
   Future<Map<String, dynamic>> fetchShop() async {
     final res = await dio.get<Map<String, dynamic>>(
       '/shop/items',
