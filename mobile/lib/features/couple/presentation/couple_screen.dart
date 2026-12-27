@@ -199,7 +199,7 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                     ],
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => context.go('/pairing'),
+                      onTap: () => context.push('/pairing'),
                       child: InkTag(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         child: const Text(
@@ -294,7 +294,7 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                             fontSize: 12.5,
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             label: '去配对',
-                            onPressed: () => context.go('/pairing'),
+                            onPressed: () => context.push('/pairing'),
                           ),
                         ),
                       ],

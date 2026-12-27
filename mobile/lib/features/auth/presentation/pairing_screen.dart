@@ -70,13 +70,22 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         style: const TextStyle(fontFamily: 'MeowSans', fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
       );
 
+  void _returnToPreviousPage(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      // A direct /pairing deep link has no caller to return to.
+      context.go('/room');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appControllerProvider);
     final controller = ref.read(appControllerProvider.notifier);
     const breeds = ['orange', 'calico', 'ragdoll', 'british_shorthair', 'siamese'];
 
-    return Scaffold(
+    final page = Scaffold(
       backgroundColor: AppTheme.risoPaper,
       body: Stack(
         children: [
@@ -91,7 +100,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                       PaperIconButton(
                         tooltip: '返回',
                         size: 38,
-                        onPressed: () => context.go('/room'),
+                        onPressed: () => _returnToPreviousPage(context),
                         child: const RisoGlyph(RisoGlyphKind.back, size: 18),
                       ),
                       const SizedBox(width: 10),
@@ -367,6 +376,13 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
           ),
         ],
       ),
+    );
+    return PopScope<Object?>(
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _returnToPreviousPage(context);
+      },
+      child: page,
     );
   }
 }
