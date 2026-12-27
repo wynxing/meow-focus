@@ -15,7 +15,10 @@ import 'support/ui_test_harness.dart';
 Future<void> _frame(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
-  // Flush Navigator disposal after the reverse route animation finishes.
+  // The Android page transition can run longer than the regular UI frame.
+  // Allow its reverse animation and Navigator disposal to finish without
+  // pumpAndSettle (the cat animates continuously).
+  await tester.pump(const Duration(milliseconds: 800));
   await tester.pump();
 }
 
@@ -88,6 +91,7 @@ void main() {
       expect(find.byType(PairingScreen), findsOneWidget);
       expect(appRouter.canPop(), isTrue);
       await _back(tester);
+      expect(appRouter.canPop(), isFalse);
       expect(find.byType(PairingScreen), findsNothing);
       expect(_tabIndex(tester), 3);
       expect(tester.state(find.byType(CoupleScreen)), same(coupleState));
@@ -101,6 +105,7 @@ void main() {
       await _frame(tester);
       await tester.tap(find.byTooltip('返回'));
       await _frame(tester);
+      expect(appRouter.canPop(), isFalse);
       expect(find.byType(PairingScreen), findsNothing);
       expect(_tabIndex(tester), 3);
       expect(tester.state(find.byType(CoupleScreen)), same(coupleState));
