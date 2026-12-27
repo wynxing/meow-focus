@@ -35,6 +35,10 @@ abstract class SessionStorage {
   Future<void> setOfflineDemo();
 
   Future<void> setShowWelcomeGuide(bool show);
+
+  /// Device-only completed demo timers. Never mixed with server history.
+  String? loadLocalFocusWeek();
+  Future<void> saveLocalFocusWeek(String json);
 }
 
 class InMemorySessionStorage implements SessionStorage {
@@ -42,6 +46,7 @@ class InMemorySessionStorage implements SessionStorage {
       : _current = initial;
 
   PersistedSession _current;
+  String? _localFocusWeek;
 
   @override
   PersistedSession load() => _current;
@@ -77,6 +82,14 @@ class InMemorySessionStorage implements SessionStorage {
   }
 
   @override
+  String? loadLocalFocusWeek() => _localFocusWeek;
+
+  @override
+  Future<void> saveLocalFocusWeek(String json) async {
+    _localFocusWeek = json;
+  }
+
+  @override
   Future<void> setShowWelcomeGuide(bool show) async {
     _current = PersistedSession(
       serverUrl: _current.serverUrl,
@@ -98,6 +111,7 @@ class SharedPreferencesSessionStorage implements SessionStorage {
   static const _keyUserId = 'meow.user_id';
   static const _keyIsOnline = 'meow.is_online';
   static const _keyShowWelcomeGuide = 'meow.show_welcome_guide';
+  static const _keyLocalFocusWeek = 'meow.local_focus_week.v1';
 
   final SharedPreferences _prefs;
 
@@ -144,6 +158,16 @@ class SharedPreferencesSessionStorage implements SessionStorage {
     await _prefs.setBool(_keyIsOnline, false);
     await _prefs.remove(_keyAuthToken);
     await _prefs.remove(_keyUserId);
+  }
+
+  @override
+  String? loadLocalFocusWeek() => _prefs.getString(_keyLocalFocusWeek);
+
+  @override
+  Future<void> saveLocalFocusWeek(String json) async {
+    if (!await _prefs.setString(_keyLocalFocusWeek, json)) {
+      throw StateError('Could not save local focus history');
+    }
   }
 
   @override

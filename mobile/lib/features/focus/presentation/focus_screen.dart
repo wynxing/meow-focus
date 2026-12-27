@@ -139,90 +139,143 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.only(left: 12, right: 12, bottom: 12),
-        child: Consumer(
-          builder: (ctx, sheetRef, _) {
-            final timerState = sheetRef.watch(focusTimerProvider);
-            final timerCtrl = sheetRef.read(focusTimerProvider.notifier);
-            final appState = sheetRef.watch(appControllerProvider);
-            final locked = timerState.isRunning || timerState.isStarting;
-            return InkPanel(
-              radius: 24,
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Text('专注设置', style: TextStyle(fontFamily: 'MeowSans', fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.risoInk)),
-                      const Spacer(),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => Navigator.of(ctx).pop(),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                          child: Text('完成', style: TextStyle(fontFamily: 'MeowSans', fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.risoTerracottaDeep)),
+      useSafeArea: true,
+      builder: (ctx) => SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12, right: 12, bottom: 12),
+          child: Consumer(
+            builder: (ctx, sheetRef, _) {
+              final timerState = sheetRef.watch(focusTimerProvider);
+              final timerCtrl = sheetRef.read(focusTimerProvider.notifier);
+              final appState = sheetRef.watch(appControllerProvider);
+              final locked = timerState.isRunning || timerState.isStarting;
+              return InkPanel(
+                radius: 24,
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text('专注设置', style: TextStyle(fontFamily: 'MeowSans', fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.risoInk)),
+                        const Spacer(),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => Navigator.of(ctx).pop(),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                            child: Text('完成', style: TextStyle(fontFamily: 'MeowSans', fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.risoTerracottaDeep)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [15, 25, 45, 60]
+                          .map(
+                            (m) => _PickChip(
+                              label: '${m}m',
+                              selected: timerState.targetMinutes == m,
+                              onTap: locked ? null : () => timerCtrl.selectPreset(m),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('自定义时长',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.risoInk)),
+                        ),
+                        Text('${timerState.targetMinutes} 分钟',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.risoInk)),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        PaperIconButton(
+                          tooltip: '减少一分钟',
+                          size: 34,
+                          onPressed: locked || timerState.targetMinutes <= minFocusMinutes
+                              ? null
+                              : () => timerCtrl.selectPreset(timerState.targetMinutes - 1),
+                          child: const Icon(Icons.remove, size: 17, color: AppTheme.risoInk),
+                        ),
+                        Expanded(
+                          child: SliderTheme(
+                            data: SliderTheme.of(ctx).copyWith(
+                              tickMarkShape: SliderTickMarkShape.noTickMark,
+                            ),
+                            child: Slider(
+                              key: const ValueKey('focus-duration-slider'),
+                              value: timerState.targetMinutes.toDouble(),
+                              min: minFocusMinutes.toDouble(),
+                              max: maxFocusMinutes.toDouble(),
+                              divisions: maxFocusMinutes - minFocusMinutes,
+                              label: '${timerState.targetMinutes} 分钟',
+                              semanticFormatterCallback: (value) => '${value.round()} 分钟',
+                              activeColor: AppTheme.risoTerracottaDeep,
+                              onChanged: locked ? null : (value) => timerCtrl.selectPreset(value.round()),
+                            ),
+                          ),
+                        ),
+                        PaperIconButton(
+                          tooltip: '增加一分钟',
+                          size: 34,
+                          onPressed: locked || timerState.targetMinutes >= maxFocusMinutes
+                              ? null
+                              : () => timerCtrl.selectPreset(timerState.targetMinutes + 1),
+                          child: const Icon(Icons.add, size: 17, color: AppTheme.risoInk),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: ['关闭', '雨声', '壁炉', '猫呼噜']
+                          .map(
+                            (noise) => _PickChip(
+                              label: noise,
+                              selected: timerState.selectedNoise == noise,
+                              icon: noise == '关闭' ? null : RisoGlyphKind.sound,
+                              onTap: () => timerCtrl.selectNoise(noise),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                    if (!locked && !appState.isOnline)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: PaperButton(
+                          expand: true,
+                          primary: false,
+                          height: 44,
+                          label: '快速结算演示',
+                          onPressed: () async {
+                            Navigator.of(ctx).pop();
+                            final appCtrl = ref.read(appControllerProvider.notifier);
+                            final msg = await appCtrl.completeFocusSession(
+                              minutes: timerState.targetMinutes,
+                              dualSync: appState.partner.isFocusingNow,
+                              recordLocalHistory: false,
+                            );
+                            if (!outerContext.mounted) return;
+                            ScaffoldMessenger.of(outerContext).showSnackBar(
+                              SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
+                            );
+                          },
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [15, 25, 45, 60]
-                        .map(
-                          (m) => _PickChip(
-                            label: '${m}m',
-                            selected: timerState.targetMinutes == m,
-                            onTap: locked ? null : () => timerCtrl.selectPreset(m),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: ['关闭', '雨声', '壁炉', '猫呼噜']
-                        .map(
-                          (noise) => _PickChip(
-                            label: noise,
-                            selected: timerState.selectedNoise == noise,
-                            icon: noise == '关闭' ? null : RisoGlyphKind.sound,
-                            onTap: () => timerCtrl.selectNoise(noise),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  if (!locked && !appState.isOnline)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16),
-                      child: PaperButton(
-                        expand: true,
-                        primary: false,
-                        height: 44,
-                        label: '快速结算演示',
-                        onPressed: () async {
-                          Navigator.of(ctx).pop();
-                          final appCtrl = ref.read(appControllerProvider.notifier);
-                          final msg = await appCtrl.completeFocusSession(
-                            minutes: timerState.targetMinutes,
-                            dualSync: appState.partner.isFocusingNow,
-                          );
-                          if (!outerContext.mounted) return;
-                          ScaffoldMessenger.of(outerContext).showSnackBar(
-                            SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -354,6 +407,7 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
                                               );
                                             }
                                           : () async {
+                                              final runScope = appCtrl.focusRunScope;
                                               timerCtrl.setStarting(true);
                                               final startErr = await appCtrl.startFocusOnServer(
                                                 tag: timerState.selectedTag,
@@ -373,6 +427,7 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
                                                 final msg = await appCtrl.completeFocusSession(
                                                   minutes: timerState.targetMinutes,
                                                   dualSync: appState.partner.isFocusingNow,
+                                                  runScope: runScope,
                                                 );
                                                 await _showCompletionDialog(msg);
                                               });
