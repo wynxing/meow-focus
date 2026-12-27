@@ -15,6 +15,8 @@ import 'support/ui_test_harness.dart';
 Future<void> _frame(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
+  // Flush Navigator disposal after the reverse route animation finishes.
+  await tester.pump();
 }
 
 Future<void> _start(WidgetTester tester, {String path = '/room'}) async {
@@ -76,15 +78,26 @@ void main() {
       await _tab(tester, '我们');
       final coupleState = tester.state(find.byType(CoupleScreen));
 
-      await tester.tap(find.text('配对设置'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(CoupleScreen),
+          matching: find.text('配对设置'),
+        ),
+      );
       await _frame(tester);
       expect(find.byType(PairingScreen), findsOneWidget);
       expect(appRouter.canPop(), isTrue);
       await _back(tester);
+      expect(find.byType(PairingScreen), findsNothing);
       expect(_tabIndex(tester), 3);
       expect(tester.state(find.byType(CoupleScreen)), same(coupleState));
 
-      await tester.tap(find.text('配对设置'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(CoupleScreen),
+          matching: find.text('配对设置'),
+        ),
+      );
       await _frame(tester);
       await tester.tap(find.byTooltip('返回'));
       await _frame(tester);
