@@ -132,7 +132,7 @@ class RoomScreen extends ConsumerWidget {
                     child: _RoomBanner(
                       text: state.inviteCode.isEmpty ? '还没领养猫咪' : '邀请码 ${state.inviteCode}',
                       actionLabel: '去配对',
-                      onAction: () => context.go('/pairing'),
+                      onAction: () => context.push('/pairing'),
                       tint: AppTheme.risoPaper,
                     ),
                   ),
@@ -194,7 +194,7 @@ class RoomScreen extends ConsumerWidget {
                               PaperButton(
                                 label: '去领养或配对',
                                 primary: true,
-                                onPressed: () => context.go('/pairing'),
+                                onPressed: () => context.push('/pairing'),
                                 icon: const RisoGlyph(RisoGlyphKind.paw, size: 18, color: AppTheme.risoPaper),
                               ),
                             ],
