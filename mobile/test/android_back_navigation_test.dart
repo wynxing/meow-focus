@@ -49,7 +49,7 @@ int _tabIndex(WidgetTester tester) =>
 void main() {
   setUpAll(loadMeowFonts);
 
-  testWidgets('system Back traverses prior tabs and retains shop filter', (
+  testWidgets('system Back skips sibling tabs and retains shop filter', (
     tester,
   ) async {
     await _start(tester);
@@ -60,18 +60,51 @@ void main() {
     expect(find.text('营养猫粮'), findsNothing);
     final shopState = tester.state(find.byType(ShopScreen));
 
+    await _tab(tester, '专注');
     await _tab(tester, '我们');
-    await _tab(tester, '我们'); // Re-selecting the active tab adds no history.
+    await _tab(tester, '我们');
     expect(find.byType(CoupleScreen), findsOneWidget);
-    await _back(tester);
-    expect(_tabIndex(tester), 2);
-    expect(tester.state(find.byType(ShopScreen)), same(shopState));
-    expect(find.text('冻干小鱼干'), findsOneWidget);
-    expect(find.text('营养猫粮'), findsNothing);
-
     await _back(tester);
     expect(_tabIndex(tester), 0);
     expect(find.byType(RoomScreen), findsOneWidget);
+    expect(find.text('退出 MeowFocus？'), findsNothing);
+
+    // Reopening the shop still restores its filter and widget state.
+    await _tab(tester, '商店');
+    expect(tester.state(find.byType(ShopScreen)), same(shopState));
+    expect(find.text('冻干小鱼干'), findsOneWidget);
+    expect(find.text('营养猫粮'), findsNothing);
+    await _back(tester);
+    expect(_tabIndex(tester), 0);
+    await _back(tester);
+    expect(find.text('退出 MeowFocus？'), findsOneWidget);
+    await tester.tap(find.text('继续使用'));
+    await _frame(tester);
+  });
+
+  testWidgets('manual home selection never returns to earlier tabs', (
+    tester,
+  ) async {
+    await _start(tester);
+    await _tab(tester, '我们');
+    await _tab(tester, '商店');
+    await _tab(tester, '专注');
+    await _tab(tester, '小屋');
+    await _back(tester);
+    expect(_tabIndex(tester), 0);
+    expect(find.text('退出 MeowFocus？'), findsOneWidget);
+    await tester.tap(find.text('继续使用'));
+    await _frame(tester);
+    expect(_tabIndex(tester), 0);
+  });
+
+  testWidgets('direct non-home tab Back returns to the room', (tester) async {
+    await _start(tester, path: '/shop');
+    expect(_tabIndex(tester), 2);
+    await _back(tester);
+    expect(_tabIndex(tester), 0);
+    expect(find.byType(RoomScreen), findsOneWidget);
+    expect(find.text('退出 MeowFocus？'), findsNothing);
   });
 
   testWidgets(
