@@ -21,6 +21,8 @@ var (
 	ErrNotCooling        = errors.New("couple is not in unbind cooling period")
 	ErrAlreadyOwned      = errors.New("decor item already owned")
 	ErrForbidden         = errors.New("forbidden")
+	ErrFocusRunning      = errors.New("another focus session is running")
+	ErrFocusNotDue       = errors.New("focus countdown has not elapsed")
 )
 
 type FeedResult struct {
@@ -55,6 +57,9 @@ type Store interface {
 	ToggleVacation(userID int64, enable bool) (domain.Cat, error)
 
 	StartFocus(userID int64, tag, mode string, targetMinutes int) (domain.FocusSession, error)
+	StartFocusRecoverable(userID int64, tag, mode string, targetMinutes int, requestID string) (domain.FocusSession, bool, error)
+	GetFocusSession(userID, sessionID int64) (domain.FocusSession, error)
+	GetFocusByRequest(userID int64, requestID string) (domain.FocusSession, error)
 	FinishFocus(userID, sessionID int64, now time.Time) (domain.FocusSession, domain.User, *domain.Cat, error)
 	AbortFocus(userID, sessionID int64) (domain.FocusSession, error)
 	GetFocusWeek(userID int64, now time.Time) (domain.FocusWeek, error)

@@ -10,6 +10,7 @@ import '../account/account_vault.dart';
 import '../audio/sound_service.dart';
 import '../models/app_models.dart';
 import '../models/focus_week.dart';
+import '../models/focus_run.dart';
 import '../network/api_client.dart';
 import '../storage/session_storage.dart';
 
@@ -135,6 +136,7 @@ typedef FocusRunScope = ({
   bool online,
   int userId,
   String serverUrl,
+  String? serverId,
   int epoch,
 });
 
@@ -187,6 +189,7 @@ class AppController extends StateNotifier<AppViewState> {
   final Future<SecureAccountApi> Function(String, {String? expectedServerId})
   secureConnector;
   SecureAccountApi? _secureApi;
+  bool _restoringSecure = false;
   StreamSubscription<SseEvent>? _sseSub;
   Timer? _sseReconnectTimer;
   bool _disposed = false;
@@ -196,8 +199,64 @@ class AppController extends StateNotifier<AppViewState> {
     online: state.isOnline,
     userId: state.self.userId,
     serverUrl: state.serverUrl,
+    serverId: apiClient.accountSession?.serverId,
     epoch: _connectionEpoch,
   );
+
+  bool _connectionMatches(FocusRunScope scope, String? legacyToken) {
+    if (_disposed ||
+        focusRunScope != scope ||
+        apiClient.baseUrl != scope.serverUrl)
+      return false;
+    if (scope.serverId != null) {
+      final account = apiClient.accountSession;
+      return account != null &&
+          account.serverId == scope.serverId &&
+          account.userId == scope.userId;
+    }
+    return apiClient.authToken == legacyToken;
+  }
+
+  // Match both logical owner and the live authenticated transport. A saved
+  // online login that is temporarily offline is not an explicit demo login.
+  bool matchesFocusRun(FocusRun run) {
+    if (_disposed || run.online != state.isOnline) return false;
+    if (!run.online) return !storage.load().isOnline;
+    return run.userId == state.self.userId &&
+        run.serverUrl == state.serverUrl &&
+        run.serverId == apiClient.accountSession?.serverId &&
+        apiClient.currentUserId == run.userId &&
+        apiClient.baseUrl == run.serverUrl &&
+        (apiClient.authToken?.isNotEmpty ?? false);
+  }
+
+  Future<String> settleLocalRecoveredRun(FocusRun run) async {
+    if (!matchesFocusRun(run) || run.online)
+      throw StateError('Connection changed');
+    final raw = storage.loadLocalFocusWeek();
+    final data = raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+    // The receipt marker is written atomically with the history aggregate.
+    // A crash before clearing the journal cannot add the same completion twice.
+    if (data?['last_recovery_key'] == run.key) return '本次专注记录已保存';
+    final earned = run.dualSync ? (run.minutes * 3) ~/ 2 : run.minutes;
+    final week =
+        (data == null ? FocusWeek.empty(run.endsAt) : FocusWeek.fromJson(data))
+            .addLocalCompletion(
+              endedAt: run.endsAt,
+              minutes: run.minutes,
+              coins: earned,
+            )
+            .rollTo(DateTime.now());
+    await storage.saveLocalFocusWeek(
+      jsonEncode({...week.toJson(), 'last_recovery_key': run.key}),
+    );
+    if (!matchesFocusRun(run)) return '本机专注记录已保存';
+    return completeFocusSession(
+      minutes: run.minutes,
+      dualSync: run.dualSync,
+      recordLocalHistory: false,
+    );
+  }
 
   static PartnerSummary _withNickname(PartnerSummary base, String nickname) {
     return PartnerSummary(
@@ -617,7 +676,8 @@ class AppController extends StateNotifier<AppViewState> {
   }
 
   Future<void> _restoreSecureAccount(PersistedSession saved) async {
-    if (!saved.isOnline) return;
+    if (!saved.isOnline || _restoringSecure) return;
+    _restoringSecure = true;
     final epoch = ++_connectionEpoch;
     try {
       var session = await accountVault.read();
@@ -642,6 +702,8 @@ class AppController extends StateNotifier<AppViewState> {
       if (!_disposed && epoch == _connectionEpoch) {
         _secureOffline(e is AccountFailure ? e.message : '安全连接暂不可用，请重试。');
       }
+    } finally {
+      _restoringSecure = false;
     }
   }
 
@@ -780,34 +842,33 @@ class AppController extends StateNotifier<AppViewState> {
   Future<bool> syncFromServer() async {
     if (!state.isOnline || apiClient.currentUserId == null) return false;
     final scope = focusRunScope;
+    final token = apiClient.authToken;
+    bool current() => _connectionMatches(scope, token);
     try {
       final results = await Future.wait([
         apiClient.fetchDashboard(),
         apiClient.fetchShop(),
       ]);
-      if (_disposed || scope != focusRunScope) return false;
+      if (!current()) return false;
       final dash = results[0];
       final shop = results[1];
       _applyDashboardAndShop(dash, shop);
       return true;
     } catch (e) {
-      if (!_disposed &&
-          scope == focusRunScope &&
-          ApiClient.isNotPairedError(e)) {
-        await _resetToUnpairedFromServer();
+      if (current() && ApiClient.isNotPairedError(e)) {
+        await _resetToUnpairedFromServer(current);
       }
       return false;
     }
   }
 
-  Future<void> _resetToUnpairedFromServer() async {
-    final scope = focusRunScope;
+  Future<void> _resetToUnpairedFromServer(bool Function() current) async {
     try {
       final results = await Future.wait([
         apiClient.fetchMe(),
         apiClient.fetchShop(),
       ]);
-      if (_disposed || scope != focusRunScope) return;
+      if (!current()) return;
       final userMap = results[0]['user'] as Map<String, dynamic>?;
       final shop = results[1];
       final itemsRaw = (shop['items'] as List?) ?? const [];
@@ -844,9 +905,9 @@ class AppController extends StateNotifier<AppViewState> {
         inviteCode: '',
         isPaired: false,
         unbindCooling: false,
-        clearActiveFocusSession: true,
       );
     } catch (_) {
+      if (!current()) return;
       state = state.copyWith(
         cat: emptyCat,
         inventory: const [],
@@ -854,7 +915,6 @@ class AppController extends StateNotifier<AppViewState> {
         inviteCode: '',
         isPaired: false,
         unbindCooling: false,
-        clearActiveFocusSession: true,
       );
     }
   }
@@ -917,9 +977,10 @@ class AppController extends StateNotifier<AppViewState> {
     if (_disposed || !state.isOnline || apiClient.currentUserId == null) return;
 
     final scope = focusRunScope;
+    final token = apiClient.authToken;
     _sseSub = apiClient.connectRealtimeStream().listen(
       (event) async {
-        if (_disposed || scope != focusRunScope) return;
+        if (!_connectionMatches(scope, token)) return;
         switch (event.type) {
           case 'couple_paired':
             state = state.copyWith(lastRealtimeNotice: '搭档已通过邀请码加入你们的小屋！');
@@ -936,6 +997,9 @@ class AppController extends StateNotifier<AppViewState> {
             state = state.copyWith(
               lastRealtimeNotice: 'TA 正在专注中，现在一起开始可享 1.5 倍金币',
             );
+            await syncFromServer();
+            break;
+          case 'partner_focus_aborted':
             await syncFromServer();
             break;
           case 'partner_focus_finished':
@@ -1252,7 +1316,7 @@ class AppController extends StateNotifier<AppViewState> {
 
   Future<FocusWeek> fetchPersonalFocusWeek() async {
     if (!state.isOnline) return _loadLocalFocusWeek(DateTime.now());
-    final epoch = _connectionEpoch;
+    final scope = focusRunScope;
     final account = state.self.userId;
     final token = apiClient.authToken;
     final url = apiClient.baseUrl;
@@ -1265,12 +1329,7 @@ class AppController extends StateNotifier<AppViewState> {
     final response = await apiClient.fetchFocusWeek();
     // Prevent a slow response from an old server/account being shown after
     // the user switches connection or signs out while the report is loading.
-    if (_disposed ||
-        epoch != _connectionEpoch ||
-        !state.isOnline ||
-        state.self.userId != account ||
-        apiClient.authToken != token ||
-        apiClient.baseUrl != url) {
+    if (!_connectionMatches(scope, token)) {
       throw StateError('Connection changed');
     }
     return FocusWeek.fromJson(response);
@@ -1347,7 +1406,16 @@ class AppController extends StateNotifier<AppViewState> {
         final now = DateTime.now();
         final week = _loadLocalFocusWeek(now)
             .addLocalCompletion(endedAt: now, minutes: minutes, coins: earned);
-        await storage.saveLocalFocusWeek(jsonEncode(week.toJson()));
+        final prior = storage.loadLocalFocusWeek();
+        final marker = prior == null
+            ? null
+            : (jsonDecode(prior) as Map<String, dynamic>)['last_recovery_key'];
+        await storage.saveLocalFocusWeek(
+          jsonEncode({
+            ...week.toJson(),
+            if (marker != null) 'last_recovery_key': marker,
+          }),
+        );
       } catch (_) {
         historyWarning = '本次奖励已到账，但本机专注记录保存失败';
       }
@@ -1511,6 +1579,9 @@ class FocusTimerState {
     this.remainingSeconds = 25 * 60,
     this.isRunning = false,
     this.isStarting = false,
+    this.isPending = false,
+    this.notice,
+    this.completedNotice,
     this.selectedTag = '学习',
     this.selectedNoise = '关闭',
   });
@@ -1518,6 +1589,9 @@ class FocusTimerState {
   final int remainingSeconds;
   final bool isRunning;
   final bool isStarting;
+  final bool isPending;
+  final String? notice;
+  final String? completedNotice;
   final String selectedTag;
   final String selectedNoise;
 
@@ -1526,6 +1600,11 @@ class FocusTimerState {
     int? remainingSeconds,
     bool? isRunning,
     bool? isStarting,
+    bool? isPending,
+    String? notice,
+    bool clearNotice = false,
+    String? completedNotice,
+    bool clearCompletion = false,
     String? selectedTag,
     String? selectedNoise,
   }) {
@@ -1534,6 +1613,11 @@ class FocusTimerState {
       remainingSeconds: remainingSeconds ?? this.remainingSeconds,
       isRunning: isRunning ?? this.isRunning,
       isStarting: isStarting ?? this.isStarting,
+      isPending: isPending ?? this.isPending,
+      notice: clearNotice ? null : (notice ?? this.notice),
+      completedNotice: clearCompletion
+          ? null
+          : (completedNotice ?? this.completedNotice),
       selectedTag: selectedTag ?? this.selectedTag,
       selectedNoise: selectedNoise ?? this.selectedNoise,
     );
@@ -1541,11 +1625,40 @@ class FocusTimerState {
 }
 
 class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
-  FocusTimerNotifier({SoundService? soundService})
-    : _sound = soundService ?? AudioplayersSoundService(),
-      super(const FocusTimerState());
+  FocusTimerNotifier({
+    SoundService? soundService,
+    AppController? app,
+    DateTime Function()? now,
+  }) : _sound = soundService ?? AudioplayersSoundService(),
+       _app = app,
+       _now = now ?? DateTime.now,
+       super(const FocusTimerState()) {
+    final raw = app?.storage.loadFocusRun();
+    if (raw != null) {
+      try {
+        _run = FocusRun.decode(raw);
+        final run = _run!;
+        state = state.copyWith(
+          targetMinutes: run.minutes,
+          remainingSeconds: run.remaining(_now()),
+          selectedTag: run.tag,
+          selectedNoise: run.noise,
+          isPending: true,
+          notice: '正在恢复上次专注',
+        );
+      } catch (_) {
+        state = state.copyWith(isPending: true, notice: '专注记录损坏，请重新同步');
+      }
+      unawaited(Future.microtask(() => recover()));
+    }
+  }
 
   final SoundService _sound;
+  final AppController? _app;
+  final DateTime Function() _now;
+  FocusRun? _run;
+  bool _busy = false;
+  bool _closed = false;
   Timer? _timer;
   DateTime? _endsAt;
   void Function()? _onComplete;
@@ -1553,6 +1666,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   void selectPreset(int minutes) {
     if (state.isRunning ||
         state.isStarting ||
+        state.isPending ||
         minutes < minFocusMinutes ||
         minutes > maxFocusMinutes) {
       return;
@@ -1563,9 +1677,14 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     );
   }
 
-  void selectTag(String tag) => state = state.copyWith(selectedTag: tag);
+  void selectTag(String tag) {
+    if (!state.isRunning && !state.isStarting && !state.isPending) {
+      state = state.copyWith(selectedTag: tag);
+    }
+  }
 
   void selectNoise(String noise) {
+    if (state.isStarting || state.isPending) return;
     state = state.copyWith(selectedNoise: noise);
     if (state.isRunning) {
       unawaited(_sound.playWhiteNoise(noise));
@@ -1578,7 +1697,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   void start(void Function() onComplete) {
     _timer?.cancel();
     _onComplete = onComplete;
-    _endsAt = DateTime.now().add(Duration(seconds: state.targetMinutes * 60));
+    _endsAt = _now().add(Duration(seconds: state.targetMinutes * 60));
     state = state.copyWith(
       isRunning: true,
       remainingSeconds: state.targetMinutes * 60,
@@ -1589,12 +1708,441 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
 
   void syncClock() {
     if (!state.isRunning || _endsAt == null) return;
-    final left = _endsAt!.difference(DateTime.now()).inSeconds;
+    final left = (_endsAt!.difference(_now()).inMilliseconds / 1000).ceil();
     if (left <= 0) {
-      _finishLocally();
+      if (_run != null) {
+        unawaited(_finishDurable());
+      } else {
+        _finishLocally();
+      }
     } else if (left != state.remainingSeconds) {
       state = state.copyWith(remainingSeconds: left);
     }
+  }
+
+  Future<void> _persist(FocusRun? run) async {
+    await _app!.storage.saveFocusRun(run?.encode());
+    _run = run;
+  }
+
+  void _pending(String message) {
+    _timer?.cancel();
+    _endsAt = null;
+    if (_closed) return;
+    state = state.copyWith(
+      isRunning: false,
+      isStarting: false,
+      isPending: true,
+      notice: message,
+    );
+    unawaited(_sound.stopWhiteNoise());
+  }
+
+  void _resume(FocusRun run) {
+    if (_closed) return;
+    _timer?.cancel();
+    _endsAt = run.endsAt;
+    state = state.copyWith(
+      targetMinutes: run.minutes,
+      selectedTag: run.tag,
+      selectedNoise: run.noise,
+      isRunning: true,
+      isStarting: false,
+      isPending: false,
+      remainingSeconds: run.remaining(_now()),
+      clearNotice: true,
+    );
+    if (run.remaining(_now()) > 0) unawaited(_sound.playWhiteNoise(run.noise));
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => syncClock());
+  }
+
+  bool _same(FocusRun run, FocusRunScope scope) =>
+      !_closed && _app!.matchesFocusRun(run) && _app.focusRunScope == scope;
+
+  Map<String, dynamic> _receipt(Map<String, dynamic> response, FocusRun run) {
+    final sess = response['session'];
+    if (sess is! Map<String, dynamic> ||
+        sess['id'] is! int ||
+        (sess['id'] as int) <= 0 ||
+        sess['user_id'] != run.userId ||
+        sess['target_minutes'] != run.minutes ||
+        (run.sessionId != null && sess['id'] != run.sessionId) ||
+        !['running', 'completed', 'aborted'].contains(sess['status'])) {
+      throw const FormatException('Invalid focus receipt');
+    }
+    return sess;
+  }
+
+  Future<void> startDurable() async {
+    if (_app == null ||
+        _busy ||
+        _run != null ||
+        state.isPending ||
+        state.isRunning ||
+        _closed)
+      return;
+    final scope = _app.focusRunScope;
+    var run = FocusRun(
+      key: FocusRun.newKey(),
+      online: scope.online,
+      userId: scope.userId,
+      serverUrl: scope.serverUrl,
+      serverId: scope.serverId,
+      minutes: state.targetMinutes,
+      tag: state.selectedTag,
+      noise: state.selectedNoise,
+      dualSync: _app.state.partner.isFocusingNow,
+      phase: scope.online ? 'starting' : 'running',
+      endsAt: _now().toUtc().add(Duration(minutes: state.targetMinutes)),
+    );
+    if (!_same(run, scope)) {
+      state = state.copyWith(notice: '请先连接原账号或切换本机演示');
+      return;
+    }
+    _busy = true;
+    state = state.copyWith(
+      isStarting: true,
+      clearNotice: true,
+      clearCompletion: true,
+    );
+    try {
+      await _persist(run);
+      if (!_same(run, scope)) {
+        _pending('原账号连接已改变');
+        return;
+      }
+      if (!run.online) {
+        _resume(run);
+        return;
+      }
+      Map<String, dynamic> response;
+      try {
+        response = await _app.apiClient.startRecoverableFocus(
+          requestId: run.key,
+          tag: run.tag,
+          targetMinutes: run.minutes,
+        );
+      } catch (e) {
+        if (!ApiClient.isUnsupportedFocusRecovery(e)) rethrow;
+        // Older servers support ordinary timers but cannot replay an uncertain
+        // start. Persist the downgrade before sending one legacy request.
+        if (!_same(run, scope)) {
+          _pending('原账号连接已改变');
+          return;
+        }
+        run = run.copyWith(legacy: true);
+        await _persist(run);
+        if (!_same(run, scope)) {
+          _pending('原账号连接已改变');
+          return;
+        }
+        response = await _app.apiClient.startFocus(
+          tag: run.tag,
+          mode: 'countdown',
+          targetMinutes: run.minutes,
+        );
+      }
+      if (!_same(run, scope)) {
+        _pending('请切回原账号恢复');
+        return;
+      }
+      await _acceptStart(run, response, scope);
+    } catch (e) {
+      if (_closed) return;
+      final code = e is DioException ? e.response?.statusCode : null;
+      if (_run == null) {
+        state = state.copyWith(isStarting: false, notice: '无法保存本次专注');
+      } else if (code == 400 || code == 401 || code == 403 || code == 409) {
+        try {
+          await _persist(null);
+        } catch (_) {
+          _pending('专注保存异常，请重试');
+          return;
+        }
+        if (!_closed)
+          state = state.copyWith(
+            isStarting: false,
+            isPending: false,
+            notice: code == 409 ? '已有其他专注，请先结束' : '无法开始专注',
+          );
+      } else {
+        _pending('启动结果待确认，请重试同步');
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _acceptStart(
+    FocusRun run,
+    Map<String, dynamic> response,
+    FocusRunScope scope,
+  ) async {
+    final sess = _receipt(response, run);
+    if (sess['status'] != 'running') {
+      await _clearReceipt(sess, run, scope);
+      return;
+    }
+    final start = DateTime.tryParse(sess['started_at'] as String? ?? '');
+    if (start == null) throw const FormatException('Missing start time');
+    final updated = run.copyWith(
+      phase: 'running',
+      sessionId: sess['id'] as int,
+      endsAt: start.toUtc().add(Duration(minutes: run.minutes)),
+    );
+    await _persist(updated);
+    if (_same(updated, scope)) {
+      _resume(updated);
+    } else {
+      _pending('请切回原账号恢复');
+    }
+  }
+
+  // Called at app startup and resume, including when the focus tab is absent.
+  Future<void> recover({bool userRetry = false}) async {
+    if (_app == null || _busy || _closed) return;
+    final run = _run;
+    if (run == null) {
+      if (userRetry && state.isPending) {
+        try {
+          await _persist(null);
+          state = state.copyWith(isPending: false, clearNotice: true);
+        } catch (_) {}
+      }
+      return;
+    }
+    if (state.isRunning) {
+      syncClock();
+      return;
+    }
+    final scope = _app.focusRunScope;
+    if (!_same(run, scope)) {
+      _pending('请切回原账号恢复');
+      return;
+    }
+    _busy = true;
+    state = state.copyWith(isStarting: true);
+    try {
+      if (run.phase == 'starting') {
+        if (run.legacy) {
+          if (!userRetry) {
+            _pending('旧后端启动结果未知');
+            return;
+          }
+          await _persist(null);
+          if (!_closed)
+            state = state.copyWith(
+              isStarting: false,
+              isPending: false,
+              notice: '旧后端无法确认启动，请重新开始',
+            );
+          return;
+        }
+        Map<String, dynamic> response;
+        try {
+          response = await _app.apiClient.fetchFocusRequest(run.key);
+        } catch (e) {
+          if (e is! DioException ||
+              e.response?.statusCode != 404 ||
+              ApiClient.isUnsupportedFocusRecovery(e))
+            rethrow;
+          if (!userRetry) {
+            _pending('启动尚未确认，请重试同步');
+            return;
+          }
+          if (!_same(run, scope)) {
+            _pending('请切回原账号恢复');
+            return;
+          }
+          response = await _app.apiClient.startRecoverableFocus(
+            requestId: run.key,
+            tag: run.tag,
+            targetMinutes: run.minutes,
+          );
+        }
+        if (_same(run, scope)) {
+          await _acceptStart(run, response, scope);
+        } else {
+          _pending('请切回原账号恢复');
+        }
+        return;
+      }
+      if (run.phase == 'running') {
+        if (run.online && !run.legacy) {
+          final sess = _receipt(
+            await _app.apiClient.fetchFocusSession(run.sessionId!),
+            run,
+          );
+          if (!_same(run, scope)) {
+            _pending('请切回原账号恢复');
+            return;
+          }
+          if (sess['status'] != 'running') {
+            await _clearReceipt(sess, run, scope);
+            return;
+          }
+        }
+        if (run.remaining(_now()) > 0) {
+          _resume(run);
+          return;
+        }
+        final finishing = run.copyWith(phase: 'finish');
+        await _persist(finishing);
+        await _settle(finishing, scope);
+      } else {
+        await _settle(run, scope);
+      }
+    } catch (_) {
+      _pending('专注记录待同步，请重试');
+    } finally {
+      _busy = false;
+      if (!_closed && state.isStarting)
+        state = state.copyWith(isStarting: false);
+    }
+  }
+
+  void onConnectionChanged() {
+    final run = _run;
+    if (run == null || _closed || _busy) return;
+    if (!_app!.matchesFocusRun(run)) {
+      _pending('请切回原账号恢复');
+    } else if (state.isPending) {
+      unawaited(recover());
+    }
+  }
+
+  Future<void> _finishDurable() async {
+    if (_busy || _closed || _run == null) return;
+    final run = _run!;
+    final scope = _app!.focusRunScope;
+    _busy = true;
+    _pending('正在保存专注结果');
+    try {
+      final finishing = run.copyWith(phase: 'finish');
+      await _persist(finishing);
+      await _settle(finishing, scope);
+    } catch (_) {
+      _pending('专注结算待同步，请重试');
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> abortDurable() async {
+    if (_busy || _closed || _run == null) return;
+    final run = _run!;
+    final scope = _app!.focusRunScope;
+    _busy = true;
+    _pending('正在确认取消');
+    try {
+      final canceling = run.copyWith(phase: 'abort');
+      _run = canceling; // Retain cancellation intent even if storage is temporarily unavailable.
+      await _persist(canceling);
+      await _settle(canceling, scope);
+    } catch (_) {
+      _pending('取消待同步，请重试');
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _settle(FocusRun run, FocusRunScope scope) async {
+    if (!_same(run, scope)) {
+      _pending('请切回原账号恢复');
+      return;
+    }
+    await _persist(run);
+    if (!_same(run, scope)) {
+      _pending('请切回原账号恢复');
+      return;
+    }
+    if (!run.online) {
+      final msg = run.phase == 'abort'
+          ? '已结束本次专注'
+          : await _app!.settleLocalRecoveredRun(run);
+      if (!_same(run, scope)) {
+        _pending('请切回原账号恢复');
+        return;
+      }
+      await _clearRun(msg, run.phase != 'abort', run, scope);
+      return;
+    }
+    Map<String, dynamic> sess;
+    try {
+      final result = run.phase == 'abort'
+          ? await _app!.apiClient.abortFocus(run.sessionId!)
+          : await _app!.apiClient.finishFocus(run.sessionId!);
+      sess = _receipt(result, run);
+    } catch (_) {
+      if (!_same(run, scope)) {
+        _pending('请切回原账号恢复');
+        return;
+      }
+      sess = _receipt(
+        await _app!.apiClient.fetchFocusSession(run.sessionId!),
+        run,
+      );
+    }
+    if (!_same(run, scope)) {
+      _pending('请切回原账号恢复');
+      return;
+    }
+    if (sess['status'] == 'running') {
+      _pending('专注结果待同步，请重试');
+      return;
+    }
+    await _clearReceipt(sess, run, scope);
+  }
+
+  Future<void> _clearReceipt(
+    Map<String, dynamic> sess,
+    FocusRun run,
+    FocusRunScope scope,
+  ) async {
+    if (!_same(run, scope)) {
+      _pending('请切回原账号恢复');
+      return;
+    }
+    final completed = sess['status'] == 'completed';
+    final message = completed
+        ? '专注完成！获得 ${sess['coins_earned']} 金币'
+        : '本次专注已取消';
+    await _clearRun(message, completed, run, scope);
+    if (_same(run, scope)) await _app!.syncFromServer();
+  }
+
+  Future<void> _clearRun(
+    String message,
+    bool completed,
+    FocusRun run,
+    FocusRunScope scope,
+  ) async {
+    await _persist(null);
+    _timer?.cancel();
+    _endsAt = null;
+    if (_closed) return;
+    if (!_same(run, scope)) {
+      state = state.copyWith(
+        isPending: false,
+        isRunning: false,
+        isStarting: false,
+        remainingSeconds: state.targetMinutes * 60,
+        clearNotice: true,
+        clearCompletion: true,
+      );
+      return;
+    }
+    state = state.copyWith(
+      isPending: false,
+      isRunning: false,
+      isStarting: false,
+      remainingSeconds: state.targetMinutes * 60,
+      notice: message,
+      completedNotice: completed ? message : null,
+      clearCompletion: !completed,
+    );
+    unawaited(_sound.stopWhiteNoise());
+    if (completed) unawaited(_sound.playCompletionChime());
   }
 
   void _finishLocally() {
@@ -1624,6 +2172,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
 
   @override
   void dispose() {
+    _closed = true;
     _timer?.cancel();
     _sound.dispose();
     super.dispose();
@@ -1637,7 +2186,17 @@ final soundServiceProvider = Provider<SoundService>((ref) {
 });
 
 final focusTimerProvider =
-    StateNotifierProvider<FocusTimerNotifier, FocusTimerState>(
-      (ref) =>
-          FocusTimerNotifier(soundService: ref.watch(soundServiceProvider)),
-    );
+    StateNotifierProvider<FocusTimerNotifier, FocusTimerState>((ref) {
+      final timer = FocusTimerNotifier(
+        soundService: ref.watch(soundServiceProvider),
+        app: ref.read(appControllerProvider.notifier),
+      );
+      ref.listen(appControllerProvider, (previous, next) {
+        if (previous?.isOnline != next.isOnline ||
+            previous?.self.userId != next.self.userId ||
+            previous?.serverUrl != next.serverUrl ||
+            previous?.secureAccount != next.secureAccount)
+          timer.onConnectionChanged();
+      });
+      return timer;
+    });

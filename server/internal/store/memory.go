@@ -26,6 +26,7 @@ type MemoryStore struct {
 	inviteIndex        map[string]int64
 	cats               map[int64]*domain.Cat
 	focusSessions      map[int64]*domain.FocusSession
+	focusRequests      map[focusRequestKey]int64
 	shopCatalog        []domain.ShopItem
 	shopIndex          map[string]domain.ShopItem
 	inventory          map[int64]map[string]*domain.InventoryItem
@@ -64,6 +65,7 @@ func NewMemoryStore() *MemoryStore {
 		inviteIndex:        make(map[string]int64),
 		cats:               make(map[int64]*domain.Cat),
 		focusSessions:      make(map[int64]*domain.FocusSession),
+		focusRequests:      make(map[focusRequestKey]int64),
 		shopCatalog:        catalog,
 		shopIndex:          idx,
 		inventory:          make(map[int64]map[string]*domain.InventoryItem),
@@ -485,8 +487,20 @@ func (m *MemoryStore) ToggleVacation(userID int64, enable bool) (domain.Cat, err
 }
 
 func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes int) (domain.FocusSession, error) {
+	sess, _, err := m.startFocus(userID, tag, mode, targetMinutes, "")
+	return sess, err
+}
+
+func (m *MemoryStore) StartFocusRecoverable(userID int64, tag, mode string, targetMinutes int, requestID string) (domain.FocusSession, bool, error) {
+	if !validFocusRequestID(requestID) {
+		return domain.FocusSession{}, false, ErrInvalidInput
+	}
+	return m.startFocus(userID, tag, mode, targetMinutes, requestID)
+}
+
+func (m *MemoryStore) startFocus(userID int64, tag, mode string, targetMinutes int, requestID string) (domain.FocusSession, bool, error) {
 	if targetMinutes < 10 || targetMinutes > domain.MaxFocusMinutesOnce {
-		return domain.FocusSession{}, fmt.Errorf("%w: target minutes must be between 10 and 120", ErrInvalidInput)
+		return domain.FocusSession{}, false, fmt.Errorf("%w: target minutes must be between 10 and 120", ErrInvalidInput)
 	}
 	if mode != "countdown" && mode != "stopwatch" {
 		mode = "countdown"
@@ -499,9 +513,19 @@ func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes i
 	defer m.mu.Unlock()
 
 	if _, ok := m.users[userID]; !ok {
-		return domain.FocusSession{}, ErrNotFound
+		return domain.FocusSession{}, false, ErrNotFound
 	}
 
+	key := focusRequestKey{userID, requestID}
+	if requestID != "" {
+		if id, ok := m.focusRequests[key]; ok {
+			sess := *m.focusSessions[id]
+			if !sameFocusRequest(sess, tag, mode, targetMinutes) {
+				return domain.FocusSession{}, false, ErrInvalidInput
+			}
+			return sess, false, nil
+		}
+	}
 	var couplePtr *int64
 	if cid, ok := m.userCouple[userID]; ok {
 		if cp := m.couples[cid]; cp != nil && cp.Status != "archived" {
@@ -512,12 +536,16 @@ func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes i
 	now := time.Now().UTC()
 	for _, prev := range m.focusSessions {
 		if prev.UserID == userID && prev.Status == "running" {
+			if requestID != "" {
+				return domain.FocusSession{}, false, ErrFocusRunning
+			}
 			prev.Status = "aborted"
 			prev.EndedAt = &now
 		}
 	}
 
 	sess := &domain.FocusSession{
+		Recoverable:   requestID != "",
 		ID:            m.nextFocusID,
 		UserID:        userID,
 		CoupleID:      couplePtr,
@@ -529,7 +557,33 @@ func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes i
 	}
 	m.nextFocusID++
 	m.focusSessions[sess.ID] = sess
+	if requestID != "" {
+		m.focusRequests[key] = sess.ID
+	}
+	return *sess, true, nil
+}
+
+func (m *MemoryStore) GetFocusSession(userID, sessionID int64) (domain.FocusSession, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	sess, ok := m.focusSessions[sessionID]
+	if !ok || sess.UserID != userID {
+		return domain.FocusSession{}, ErrNotFound
+	}
 	return *sess, nil
+}
+
+func (m *MemoryStore) GetFocusByRequest(userID int64, requestID string) (domain.FocusSession, error) {
+	if !validFocusRequestID(requestID) {
+		return domain.FocusSession{}, ErrInvalidInput
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	id, ok := m.focusRequests[focusRequestKey{userID, requestID}]
+	if !ok {
+		return domain.FocusSession{}, ErrNotFound
+	}
+	return *m.focusSessions[id], nil
 }
 
 func (m *MemoryStore) FinishFocus(userID, sessionID int64, now time.Time) (domain.FocusSession, domain.User, *domain.Cat, error) {
@@ -547,6 +601,9 @@ func (m *MemoryStore) FinishFocus(userID, sessionID int64, now time.Time) (domai
 		return domain.FocusSession{}, domain.User{}, nil, fmt.Errorf("%w: session already finalized", ErrInvalidInput)
 	}
 
+	if sess.Recoverable && sess.Mode == "countdown" && now.Before(sess.StartedAt.Add(time.Duration(sess.TargetMinutes)*time.Minute)) {
+		return domain.FocusSession{}, domain.User{}, nil, ErrFocusNotDue
+	}
 	actualMinutes := domain.EffectiveFocusMinutes(*sess, now)
 
 	isDualSync := m.hasDualSyncOverlapLocked(sess, now)

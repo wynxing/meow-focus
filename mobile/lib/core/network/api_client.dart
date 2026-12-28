@@ -414,6 +414,48 @@ class ApiClient {
     return res.data ?? {};
   }
 
+  Future<Map<String, dynamic>> startRecoverableFocus({
+    required String requestId,
+    required String tag,
+    required int targetMinutes,
+  }) async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/focus/start-recoverable',
+      data: {
+        'request_id': requestId,
+        'tag': tag,
+        'mode': 'countdown',
+        'target_minutes': targetMinutes,
+      },
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchFocusSession(int id) async {
+    final res = await dio.get<Map<String, dynamic>>(
+      '/focus/session/$id',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchFocusRequest(String id) async {
+    final res = await dio.get<Map<String, dynamic>>(
+      '/focus/request/$id',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  // A plain 404 from an old router is not the JSON "not found" response of
+  // the recovery API. Only that explicit version mismatch permits fallback.
+  static bool isUnsupportedFocusRecovery(Object err) =>
+      err is DioException &&
+      err.response?.statusCode == 404 &&
+      err.response?.data is String &&
+      (err.response!.data as String).trim() == '404 page not found';
+
   Future<Map<String, dynamic>> finishFocus(int sessionId) async {
     final res = await dio.post<Map<String, dynamic>>(
       '/focus/finish',

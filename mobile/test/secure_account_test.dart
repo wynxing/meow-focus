@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meow_focus/core/account/account_vault.dart';
 import 'package:meow_focus/core/account/secure_account_api.dart';
 import 'package:meow_focus/core/network/api_client.dart';
+import 'package:meow_focus/core/models/focus_run.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
 import 'package:meow_focus/core/storage/session_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -321,6 +322,25 @@ void main() {
       password: 'fictional password',
     );
     expect(result, contains('已安全登录'));
+    FocusRun journal(String? serverId) => FocusRun(
+      key: FocusRun.newKey(),
+      online: true,
+      userId: 7,
+      serverUrl: _base,
+      serverId: serverId,
+      minutes: 25,
+      tag: '学习',
+      noise: '关闭',
+      dualSync: false,
+      phase: 'running',
+      endsAt: DateTime.now().toUtc().add(const Duration(minutes: 25)),
+      sessionId: 42,
+    );
+    final run = journal(_instance);
+    expect(FocusRun.decode(run.encode()).serverId, _instance);
+    expect(controller.matchesFocusRun(run), true);
+    expect(controller.matchesFocusRun(journal('fixture-instance-002')), false);
+    expect(controller.matchesFocusRun(journal(null)), false);
     expect(storage.load().userId, 7);
     expect(storage.load().authToken, isNull);
     expect((await vault.read())?.userId, 7);
