@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -41,6 +42,7 @@ type PetResult struct {
 }
 
 type Store interface {
+	ObserveCompanion(ctx context.Context, uid int64, now time.Time) (CompanionObservation, error)
 	GetQuietNotes(userID int64) (QuietNoteView, error)
 	CheckQuietNoteScope(userID, coupleID int64, revision *int64) error
 	ApplyQuietNote(userID int64, req QuietNoteCommand, clock func() time.Time) (QuietNoteReceipt, error)

@@ -44,6 +44,7 @@ func buildRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecr
 			out["server_id"] = serverID
 			out["shared_goal"] = "v1"
 			out["quiet_notes"] = "v1"
+			out["companion_snapshot"] = "v1"
 		}
 		httpx.WriteJSON(w, http.StatusOK, out)
 	})
@@ -120,6 +121,7 @@ func buildRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecr
 		auth.RegisterAccountRoutes(mux, st, svc, nowFn)
 		registerSharedGoals(mux, st, svc, nowFn)
 		registerQuietNotes(mux, st, svc, nowFn)
+		registerCompanionSnapshot(mux, st, svc, nowFn)
 	} else {
 		auth.RegisterRoutes(mux, st, jwtSecret)
 	}
