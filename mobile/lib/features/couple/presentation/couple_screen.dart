@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/paper_ui.dart';
 import '../../focus/presentation/focus_week_sheet.dart';
 import 'growth_memories_sheet.dart';
+import 'shared_goal_sheet.dart';
 
 class CoupleScreen extends ConsumerStatefulWidget {
   const CoupleScreen({super.key});
@@ -281,6 +282,15 @@ class _CoupleScreenState extends ConsumerState<CoupleScreen> {
                     label: '小屋成长回忆',
                     icon: const RisoGlyph(RisoGlyphKind.paw, size: 17),
                     onPressed: () => showGrowthMemoriesSheet(context),
+                  ),
+                  const SizedBox(height: 8),
+                  PaperButton(
+                    expand: true,
+                    primary: false,
+                    height: 38,
+                    label: '一起的小目标',
+                    icon: const RisoGlyph(RisoGlyphKind.heart, size: 17),
+                    onPressed: () => showSharedGoalSheet(context),
                   ),
                 ],
                 const SizedBox(height: 14),

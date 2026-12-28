@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../account/secure_account_api.dart';
+import '../models/shared_goal.dart';
 
 class SseEvent {
   const SseEvent({required this.type, required this.data});
@@ -346,6 +347,44 @@ class ApiClient {
     final res = await dio.post<Map<String, dynamic>>(
       '/couples/unbind/cancel',
       data: const <String, dynamic>{},
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  void _requireGoalAccount() {
+    // The existing secure transport also pins HTTPS origin and generation on
+    // queued requests. Never call a goal route using the legacy token.
+    if (_account == null) throw const AccountFailure('secure_server_required');
+  }
+
+  Future<Map<String, dynamic>> fetchSharedGoal() async {
+    _requireGoalAccount();
+    final res = await dio.get<Map<String, dynamic>>(
+      '/couples/shared-goal',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> applySharedGoal(
+    SharedGoalCommand command,
+  ) async {
+    _requireGoalAccount();
+    final res = await dio.post<Map<String, dynamic>>(
+      '/couples/shared-goal/command',
+      data: command.toJson(),
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchSharedGoalReceipt(
+    SharedGoalCommand command,
+  ) async {
+    _requireGoalAccount();
+    final res = await dio.get<Map<String, dynamic>>(
+      '/couples/shared-goal/receipts/${command.coupleId}/${command.requestId}',
       options: _authOptions(),
     );
     return res.data ?? {};

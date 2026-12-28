@@ -12,6 +12,7 @@ import '../audio/sound_service.dart';
 import '../models/app_models.dart';
 import '../models/focus_week.dart';
 import '../models/growth_memories.dart';
+import '../models/shared_goal.dart';
 import '../models/focus_run.dart';
 import '../network/api_client.dart';
 import '../storage/session_storage.dart';
@@ -35,6 +36,8 @@ class AppViewState {
     this.secureAccount = false,
     this.serverUrl = 'http://localhost:8080/api/v1',
     this.activeFocusSessionId,
+    this.activeCoupleId,
+    this.householdEpoch = 0,
     this.lastRealtimeNotice,
     this.showWelcomeGuide = true,
   });
@@ -56,6 +59,8 @@ class AppViewState {
   final bool secureAccount;
   final String serverUrl;
   final int? activeFocusSessionId;
+  final int? activeCoupleId;
+  final int householdEpoch;
   final String? lastRealtimeNotice;
   final bool showWelcomeGuide;
 
@@ -99,12 +104,37 @@ class AppViewState {
     bool? secureAccount,
     String? serverUrl,
     int? activeFocusSessionId,
+    int? activeCoupleId,
+    bool clearActiveCouple = false,
     bool clearActiveFocusSession = false,
     String? lastRealtimeNotice,
     bool clearRealtimeNotice = false,
     bool? showWelcomeGuide,
   }) {
+    final nextOnline = isOnline ?? this.isOnline;
+    final nextPaired = isPaired ?? this.isPaired;
+    final nextCooling = unbindCooling ?? this.unbindCooling;
+    final nextSecure = secureAccount ?? this.secureAccount;
+    final nextUrl = serverUrl ?? this.serverUrl;
+    final identityChanged =
+        (cat?.id ?? this.cat.id) != this.cat.id ||
+        (self?.userId ?? this.self.userId) != this.self.userId ||
+        (partner?.userId ?? this.partner.userId) != this.partner.userId ||
+        nextUrl != this.serverUrl ||
+        nextSecure != this.secureAccount;
+    final nextCouple =
+        clearActiveCouple || !nextOnline || !nextPaired || nextCooling
+        ? null
+        : activeCoupleId ?? (identityChanged ? null : this.activeCoupleId);
+    final epochChanged =
+        identityChanged ||
+        nextCouple != this.activeCoupleId ||
+        nextOnline != this.isOnline ||
+        nextPaired != this.isPaired ||
+        nextCooling != this.unbindCooling;
     return AppViewState(
+      activeCoupleId: nextCouple,
+      householdEpoch: householdEpoch + (epochChanged ? 1 : 0),
       cat: cat ?? this.cat,
       self: self ?? this.self,
       partner: partner ?? this.partner,
@@ -208,6 +238,57 @@ class AppController extends StateNotifier<AppViewState> {
     serverId: apiClient.accountSession?.serverId,
     epoch: _connectionEpoch,
   );
+
+  SharedGoalAvailability get goalAvailability {
+    if (_disposed) return SharedGoalAvailability.disconnected;
+    if (!state.isOnline) {
+      return storage.load().isOnline
+          ? SharedGoalAvailability.disconnected
+          : SharedGoalAvailability.demo;
+    }
+    if (!state.secureAccount) return SharedGoalAvailability.secureRequired;
+    if (state.unbindCooling) return SharedGoalAvailability.cooling;
+    if (!state.isPaired) return SharedGoalAvailability.unpaired;
+    return currentGoalScope == null
+        ? SharedGoalAvailability.changed
+        : SharedGoalAvailability.ready;
+  }
+
+  SharedGoalScope? get currentGoalScope {
+    if (_disposed ||
+        !state.isOnline ||
+        !state.secureAccount ||
+        !state.isPaired ||
+        state.unbindCooling) {
+      return null;
+    }
+    final account = apiClient.accountSession;
+    final cp = state.activeCoupleId;
+    if (cp == null ||
+        cp <= 0 ||
+        account == null ||
+        account.userId != state.self.userId ||
+        account.userId != apiClient.currentUserId ||
+        account.baseUrl != state.serverUrl ||
+        account.baseUrl != apiClient.baseUrl ||
+        (apiClient.authToken?.isNotEmpty != true) ||
+        state.cat.id <= 0 ||
+        state.partner.userId <= 0 ||
+        state.partner.userId == account.userId) {
+      return null;
+    }
+    return (
+      serverUrl: account.baseUrl,
+      serverId: account.serverId,
+      sessionId: account.sessionId,
+      userId: account.userId,
+      coupleId: cp,
+      catId: state.cat.id,
+      partnerId: state.partner.userId,
+      connectionEpoch: _connectionEpoch,
+      householdEpoch: state.householdEpoch,
+    );
+  }
 
   bool _connectionMatches(FocusRunScope scope, String? legacyToken) {
     if (_disposed ||
@@ -864,6 +945,7 @@ class AppController extends StateNotifier<AppViewState> {
       return true;
     } catch (e) {
       if (current() && ApiClient.isNotPairedError(e)) {
+        state = state.copyWith(clearActiveCouple: true);
         await _resetToUnpairedFromServer(current);
       }
       return false;
@@ -953,7 +1035,32 @@ class AppController extends StateNotifier<AppViewState> {
         .toList();
 
     final coupleStatus = coupleMap?['status'] as String? ?? 'pending';
+    // Bind the new shared goal to a verified relationship, not merely the
+    // cat ID or a seeded/fallback dashboard. Old/incomplete responses cannot
+    // authorize a shared goal command.
+    final cid = coupleMap?['id'];
+    final a = coupleMap?['user_a_id'];
+    final b = coupleMap?['user_b_id'];
+    final uid = selfMap?['user_id'];
+    final pid = partnerMap?['user_id'];
+    final catId = catMap?['id'];
+    final verifiedCouple =
+        coupleStatus == 'active' &&
+        cid is int &&
+        cid > 0 &&
+        catId is int &&
+        catId > 0 &&
+        catMap?['couple_id'] == cid &&
+        uid is int &&
+        uid == state.self.userId &&
+        uid == apiClient.currentUserId &&
+        pid is int &&
+        pid > 0 &&
+        pid != uid &&
+        ((a == uid && b == pid) || (b == uid && a == pid));
     state = state.copyWith(
+      activeCoupleId: verifiedCouple ? cid : null,
+      clearActiveCouple: !verifiedCouple,
       cat: catMap != null ? CatState.fromJson(catMap) : state.cat,
       self: selfMap != null ? PartnerSummary.fromJson(selfMap) : state.self,
       partner: partnerMap != null
@@ -1015,11 +1122,17 @@ class AppController extends StateNotifier<AppViewState> {
             await syncFromServer();
             break;
           case 'couple_unbind_updated':
-            state = state.copyWith(lastRealtimeNotice: '解绑冷静期状态已更新');
+            state = state.copyWith(
+              clearActiveCouple: true,
+              lastRealtimeNotice: '解绑冷静期状态已更新',
+            );
             await syncFromServer();
             break;
           case 'couple_archived':
-            state = state.copyWith(lastRealtimeNotice: '共同领养已解除，个人数据已保留');
+            state = state.copyWith(
+              clearActiveCouple: true,
+              lastRealtimeNotice: '共同领养已解除，个人数据已保留',
+            );
             await syncFromServer();
             break;
         }
@@ -1659,7 +1772,11 @@ class AppController extends StateNotifier<AppViewState> {
   Future<String> requestUnbind() async {
     if (state.isOnline) {
       try {
+        final scope = focusRunScope;
+        final token = apiClient.authToken;
         final res = await apiClient.requestUnbind();
+        if (!_connectionMatches(scope, token)) return '连接已变化，请重新确认共养状态';
+        state = state.copyWith(clearActiveCouple: true);
         final cp = res['couple'] as Map<String, dynamic>?;
         final status = cp?['status'] as String? ?? 'cooling';
         await syncFromServer();
