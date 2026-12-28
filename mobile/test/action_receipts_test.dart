@@ -88,6 +88,20 @@ class _App extends AppController {
 }
 
 void main() {
+  test('rapid double tap does not send two writes', () async {
+    final client = _Client();
+    final app = _App(client, InMemorySessionStorage());
+    final results = await Future.wait([
+      app.buyItem('staple_basic'),
+      app.buyItem('staple_basic'),
+    ]);
+    expect(results, contains('购买成功'));
+    expect(results, contains('上一笔操作正在确认，请稍候。'));
+    expect(client.calls, hasLength(1));
+    expect(app.hasPendingSharedAction, isFalse);
+    app.dispose();
+  });
+
   test('lost response survives controller restart and never submits an extra action', () async {
     final client = _Client()..loseResponse = true;
     final storage = InMemorySessionStorage();

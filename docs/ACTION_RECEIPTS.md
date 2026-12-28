@@ -23,7 +23,7 @@ Candidate based on #41; no production deployment or release. The existing
 * Mobile persists one pending intention per authenticated account, URL and
   secure server instance ID before sending; no credential is stored. A repeat
   reads the receipt first, then only retries that exact original body if no
-  receipt exists. The shop and feeding sheet provide “确认上一笔操作” for
+  receipt exists. The shop and feeding sheet provide “确认或重试上一笔” for
   recovery even if the item is no longer in the backpack. No new mutation is
   made on the same tap when the previous receipt is resolved. Dashboard refresh
   remains authoritative; an unresolved refresh retains the journal.

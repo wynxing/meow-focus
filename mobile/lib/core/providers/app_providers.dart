@@ -1096,6 +1096,14 @@ class AppController extends StateNotifier<AppViewState> {
     return '摸摸头成功，心情 +3';
   }
 
+  String _actionJournalKey(FocusRunScope scope) => base64Url.encode(
+    utf8.encode(jsonEncode([scope.serverUrl, scope.serverId, scope.userId])),
+  );
+
+  bool get hasPendingSharedAction =>
+      state.isOnline &&
+      storage.loadAction(_actionJournalKey(focusRunScope)) != null;
+
   /// One pending intention per authenticated server/account, separate from
   /// the focus journal and local demo. Never apply a retry to a different cat.
   Future<String> _performSharedAction(
@@ -1113,9 +1121,7 @@ class AppController extends StateNotifier<AppViewState> {
     if (!current() || token == null || (!confirmOnly && state.cat.id <= 0)) {
       return '请先恢复连接并领养猫咪。';
     }
-    final journalKey = base64Url.encode(
-      utf8.encode(jsonEncode([scope.serverUrl, scope.serverId, scope.userId])),
-    );
+    final journalKey = _actionJournalKey(scope);
     final desired = <String, dynamic>{
       'action': action,
       'cat_id': state.cat.id,
@@ -1160,7 +1166,7 @@ class AppController extends StateNotifier<AppViewState> {
             rethrow;
           }
           if (!same && !confirmOnly) {
-            return '上一笔尚未确认，请先点击「确认上一笔操作」。';
+            return '上一笔尚未确认，请先点击「确认或重试上一笔」。';
           }
         }
       }
@@ -1229,9 +1235,10 @@ class AppController extends StateNotifier<AppViewState> {
       await storage.saveAction(journalKey, null);
       return pending == null ? message : '上一笔已确认：$message。本次未额外提交。';
     } catch (_) {
-      return '这笔操作的结果暂未确认，联网后点击「确认上一笔操作」；不会自动重复扣除。';
+      return '这笔操作的结果暂未确认，联网后点击「确认或重试上一笔」；不会自动重复扣除。';
     } finally {
       _actionInFlight = false;
+      if (current()) state = state.copyWith();
     }
   }
 
