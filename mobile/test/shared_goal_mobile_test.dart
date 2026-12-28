@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 // ignore: deprecated_member_use
@@ -427,7 +426,9 @@ void main() {
     client.loseAfter = false;
     app = await _online(client, storage);
     goal = SharedGoalController(app);
-    await goal.fetch();
+    final readCount = client.reads;
+    expect((await goal.fetch()).availability, SharedGoalAvailability.pending);
+    expect(client.reads, readCount);
     expect(goal.hasPending, isTrue);
     expect(client.writes, hasLength(1));
     expect(client.lookups, 0);

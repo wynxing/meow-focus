@@ -374,6 +374,8 @@ class _SharedGoalSheetState extends ConsumerState<SharedGoalSheet>
                                   '解绑冷静期内不展示共同目标，恢复需再次同意。',
                                 SharedGoalAvailability.unsupported =>
                                   '当前服务端尚不支持安全共同目标，不会提交任何旧接口操作。',
+                                SharedGoalAvailability.pending =>
+                                  '请先确认上一笔目标操作，暂不读取共享进度。',
                                 SharedGoalAvailability.changed =>
                                   '小屋或账号已变化，请先刷新当前小屋。',
                                 SharedGoalAvailability.ready => '',

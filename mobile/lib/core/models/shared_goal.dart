@@ -8,6 +8,7 @@ enum SharedGoalAvailability {
   unpaired,
   cooling,
   unsupported,
+  pending,
   changed,
 }
 

@@ -25,7 +25,8 @@ unavailable state, never a fabricated progress bar or legacy write.
   with the same household) invalidates older in-flight screen results.
   Foreground sheet refreshes every 30 seconds and on state change/resume;
   background, loading, error, identity change, and unresolved goal action
-  hide progress rather than retaining a stale snapshot.
+  hide progress rather than retaining a stale snapshot. While a consent or
+  pause intent remains unconfirmed, do not fetch any new contribution snapshot.
 - A distinct local write-ahead journal is scoped to the secure URL, server
   instance, UID, household, cat and partner. Stores only validated exact
   request ID/payload/revision, not credentials or progress. Persistence must

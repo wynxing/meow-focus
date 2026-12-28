@@ -66,6 +66,13 @@ class SharedGoalController {
         _closed ? SharedGoalAvailability.disconnected : _app.goalAvailability,
       );
     }
+    // Pending consent or pause may have reached the server. Do not even
+    // retrieve fresh shared contributions until the exact receipt is settled.
+    if (hasPending) {
+      return const SharedGoalSnapshot.unavailable(
+        SharedGoalAvailability.pending,
+      );
+    }
     try {
       final raw = await _app.apiClient.fetchSharedGoal();
       if (!_current(scope)) {
