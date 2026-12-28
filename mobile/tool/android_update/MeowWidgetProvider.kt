@@ -123,7 +123,7 @@ class MeowWidgetProvider : AppWidgetProvider() {
             } catch (_: Exception) { null }
         }
 
-        private fun open(context: Context, focus: Boolean): PendingIntent {
+        internal fun open(context: Context, focus: Boolean): PendingIntent {
             val intent = Intent(context, MainActivity::class.java).apply {
                 action = OPEN_ACTION
                 putExtra(DESTINATION, if (focus) "/focus" else "/room")

@@ -15,6 +15,7 @@ import 'core/storage/session_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widget/widget_projection.dart';
 import 'core/widget/widget_snapshot_bridge.dart';
+import 'core/notifications/quiet_notification_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,6 +52,11 @@ class _MeowFocusAppState extends ConsumerState<MeowFocusApp>
   WidgetSnapshotPublisher? _widgetPublisher;
   AndroidWidgetRouteBridge? _widgetRoutes;
   bool _widgetRouteReady = false;
+  QuietNotificationController? _notifications;
+
+  bool _isNotificationBackground(AppLifecycleState? lifecycle) =>
+      lifecycle == AppLifecycleState.paused ||
+      lifecycle == AppLifecycleState.hidden;
 
   void _publishWidget({bool force = false}) {
     final publisher = _widgetPublisher;
@@ -81,6 +87,27 @@ class _MeowFocusAppState extends ConsumerState<MeowFocusApp>
     // runs when the user relaunches into the room.
     ref.read(focusTimerProvider.notifier);
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final notifications = ref.read(quietNotificationProvider.notifier);
+      _notifications = notifications;
+      unawaited(notifications.clearVisible());
+      notifications.bindScope(
+        ref.read(appControllerProvider.notifier).currentReminderScope,
+      );
+      notifications.setBackground(
+        _isNotificationBackground(WidgetsBinding.instance.lifecycleState),
+      );
+      ref.listenManual(appControllerProvider, (_, __) {
+        notifications.bindScope(
+          ref.read(appControllerProvider.notifier).currentReminderScope,
+        );
+      });
+      ref.listenManual(focusTimerProvider, (previous, next) {
+        final signal = next.notificationCompletion;
+        if (signal != null &&
+            !identical(signal, previous?.notificationCompletion)) {
+          unawaited(notifications.completion(signal));
+        }
+      });
       final publisher = WidgetSnapshotPublisher(
         const AndroidWidgetSnapshotSink(),
       );
@@ -108,12 +135,14 @@ class _MeowFocusAppState extends ConsumerState<MeowFocusApp>
     _widgetRouteReady = false;
     _widgetRoutes = null;
     _widgetPublisher = null;
+    _notifications = null;
     // Normal app close keeps its last trustworthy observation in the widget.
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _notifications?.setBackground(_isNotificationBackground(state));
     if (state == AppLifecycleState.resumed) {
       unawaited(_consumeWidgetRoute());
       unawaited(_resumeAccountAndFocus());

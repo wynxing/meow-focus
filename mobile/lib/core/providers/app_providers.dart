@@ -17,6 +17,7 @@ import '../models/focus_run.dart';
 import '../network/api_client.dart';
 import '../storage/session_storage.dart';
 import '../widget/widget_snapshot.dart';
+import '../notifications/quiet_notification_policy.dart';
 
 class AppViewState {
   const AppViewState({
@@ -259,6 +260,13 @@ class AppController extends StateNotifier<AppViewState> {
 
   WidgetCatEvidence? get currentWidgetCatEvidence =>
       currentGoalScope == null ? null : state.widgetCatEvidence;
+
+  // A known sync failure or an in-progress unbind must revoke queued local
+  // reminders before the asynchronous business request finishes.
+  SharedGoalScope? get currentReminderScope =>
+      _widgetUnbindsInFlight == 0 && currentWidgetCatEvidence != null
+      ? currentGoalScope
+      : null;
 
   FocusRunScope get focusRunScope => (
     online: state.isOnline,
@@ -1981,6 +1989,7 @@ class FocusTimerState {
     this.isPending = false,
     this.notice,
     this.completedNotice,
+    this.notificationCompletion,
     this.selectedTag = '学习',
     this.selectedNoise = '关闭',
   });
@@ -1991,6 +2000,7 @@ class FocusTimerState {
   final bool isPending;
   final String? notice;
   final String? completedNotice;
+  final FocusCompletionSignal? notificationCompletion;
   final String selectedTag;
   final String selectedNoise;
 
@@ -2003,6 +2013,7 @@ class FocusTimerState {
     String? notice,
     bool clearNotice = false,
     String? completedNotice,
+    FocusCompletionSignal? notificationCompletion,
     bool clearCompletion = false,
     String? selectedTag,
     String? selectedNoise,
@@ -2017,6 +2028,9 @@ class FocusTimerState {
       completedNotice: clearCompletion
           ? null
           : (completedNotice ?? this.completedNotice),
+      notificationCompletion: clearCompletion
+          ? null
+          : (notificationCompletion ?? this.notificationCompletion),
       selectedTag: selectedTag ?? this.selectedTag,
       selectedNoise: selectedNoise ?? this.selectedNoise,
     );
@@ -2451,12 +2465,17 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     if (_busy || _closed || _run == null) return;
     final run = _run!;
     final scope = _app!.focusRunScope;
+    // Only a previously acknowledged live timer may mint a completion
+    // reminder. Startup/manual reconciliation and cancel never mint one.
+    final notificationScope = currentWidgetFocusEvidence != null
+        ? _app.currentReminderScope
+        : null;
     _busy = true;
     _pending('正在保存专注结果');
     try {
       final finishing = run.copyWith(phase: 'finish');
       await _persist(finishing);
-      await _settle(finishing, scope);
+      await _settle(finishing, scope, notificationScope: notificationScope);
     } catch (_) {
       _pending('专注结算待同步，请重试');
     } finally {
@@ -2482,7 +2501,11 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     }
   }
 
-  Future<void> _settle(FocusRun run, FocusRunScope scope) async {
+  Future<void> _settle(
+    FocusRun run,
+    FocusRunScope scope, {
+    SharedGoalScope? notificationScope,
+  }) async {
     if (!_same(run, scope)) {
       _pending('请切回原账号恢复');
       return;
@@ -2527,14 +2550,15 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
       _pending('专注结果待同步，请重试');
       return;
     }
-    await _clearReceipt(sess, run, scope);
+    await _clearReceipt(sess, run, scope, notificationScope: notificationScope);
   }
 
   Future<void> _clearReceipt(
     Map<String, dynamic> sess,
     FocusRun run,
-    FocusRunScope scope,
-  ) async {
+    FocusRunScope scope, {
+    SharedGoalScope? notificationScope,
+  }) async {
     if (!_same(run, scope)) {
       _pending('请切回原账号恢复');
       return;
@@ -2543,7 +2567,13 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     final message = completed
         ? '专注完成！获得 ${sess['coins_earned']} 金币'
         : '本次专注已取消';
-    await _clearRun(message, completed, run, scope);
+    await _clearRun(
+      message,
+      completed,
+      run,
+      scope,
+      notificationScope: notificationScope,
+    );
     if (_same(run, scope)) await _app!.syncFromServer();
   }
 
@@ -2551,8 +2581,9 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     String message,
     bool completed,
     FocusRun run,
-    FocusRunScope scope,
-  ) async {
+    FocusRunScope scope, {
+    SharedGoalScope? notificationScope,
+  }) async {
     await _persist(null);
     _timer?.cancel();
     _endsAt = null;
@@ -2568,6 +2599,19 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
       );
       return;
     }
+    final signal =
+        completed &&
+            run.phase == 'finish' &&
+            run.online &&
+            !run.legacy &&
+            notificationScope != null &&
+            _app?.currentReminderScope == notificationScope
+        ? FocusCompletionSignal(
+            scope: notificationScope,
+            deadline: run.endsAt,
+            confirmedAt: _now().toUtc(),
+          )
+        : null;
     state = state.copyWith(
       isPending: false,
       isRunning: false,
@@ -2575,6 +2619,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
       remainingSeconds: state.targetMinutes * 60,
       notice: message,
       completedNotice: completed ? message : null,
+      notificationCompletion: signal,
       clearCompletion: !completed,
     );
     unawaited(_sound.stopWhiteNoise());

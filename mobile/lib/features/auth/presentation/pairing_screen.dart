@@ -10,6 +10,7 @@ import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/paper_ui.dart';
 import '../../../core/update/update_panel.dart';
+import '../../../core/notifications/quiet_notification_panel.dart';
 import 'secure_account_dialog.dart';
 
 class PairingScreen extends ConsumerStatefulWidget {
@@ -592,6 +593,13 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                       ),
                       const SizedBox(height: 20),
                       const UpdatePanel(),
+                      const SizedBox(height: 16),
+                      PaperButton(
+                        expand: true,
+                        primary: false,
+                        label: '低打扰通知',
+                        onPressed: () => showQuietNotificationSettings(context),
+                      ),
                     ],
                   ),
                 ),

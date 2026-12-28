@@ -1,5 +1,6 @@
 package com.wynxing.meow_focus
 
+import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -16,6 +17,31 @@ import java.security.MessageDigest
 class MainActivity : FlutterActivity() {
     private var widgetChannel: MethodChannel? = null
     private var pendingWidgetRoute: String? = null
+    private var notificationChannel: MethodChannel? = null
+    private var pendingNotificationPermission: MethodChannel.Result? = null
+    // Conservative: no notification until an actual Activity onStop.
+    private var notificationActivityVisible = true
+
+    override fun onStart() {
+        super.onStart()
+        notificationActivityVisible = true
+    }
+
+    override fun onStop() {
+        notificationActivityVisible = false
+        super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == QuietFocusNotifications.PERMISSION_REQUEST) {
+            val waiting = pendingNotificationPermission
+            pendingNotificationPermission = null
+            waiting?.success(QuietFocusNotifications.available(this))
+        }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -29,6 +55,10 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         widgetChannel?.setMethodCallHandler(null)
         widgetChannel = null
+        notificationChannel?.setMethodCallHandler(null)
+        notificationChannel = null
+        pendingNotificationPermission?.success(false)
+        pendingNotificationPermission = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -115,6 +145,41 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        try { QuietFocusNotifications.cancel(applicationContext) } catch (_: Exception) {}
+        notificationChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/notifications")
+        notificationChannel?.setMethodCallHandler { call, result ->
+            // No payload is accepted, only fixed enumerated methods.
+            if (call.arguments != null) {
+                result.error("NOTIFICATION", "Unexpected notification payload", null)
+            } else when (call.method) {
+                "permissionAvailable" -> result.success(QuietFocusNotifications.available(this))
+                "requestPermission" -> {
+                    // The Dart settings switch is the only caller; never request
+                    // on startup, timer completion, reconnect or widget update.
+                    if (QuietFocusNotifications.available(this)) result.success(true)
+                    else if (Build.VERSION.SDK_INT >= 33 &&
+                        notificationActivityVisible &&
+                        !QuietFocusNotifications.runtimeGranted(this) &&
+                        pendingNotificationPermission == null) {
+                        pendingNotificationPermission = result
+                        try {
+                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                QuietFocusNotifications.PERMISSION_REQUEST)
+                        } catch (_: Exception) {
+                            pendingNotificationPermission = null
+                            result.success(false)
+                        }
+                    } else result.success(false)
+                }
+                "showFocusCompletion" -> result.success(
+                    QuietFocusNotifications.show(applicationContext, notificationActivityVisible))
+                "cancelManaged" -> {
+                    QuietFocusNotifications.cancel(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/device")
             .setMethodCallHandler { call, result ->
                 if (call.method == "timezone") result.success(java.util.TimeZone.getDefault().id)

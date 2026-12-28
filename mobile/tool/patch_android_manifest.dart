@@ -30,7 +30,11 @@ void main() {
   File('${source.path}/AccountVault.kt')
       .copySync('${activity.parent.path}/AccountVault.kt');
   File('${source.path}/update_paths.xml').copySync(paths.path);
-  for (final name in ['MeowWidgetProvider.kt', 'WidgetWire.kt']) {
+  for (final name in [
+    'MeowWidgetProvider.kt',
+    'WidgetWire.kt',
+    'QuietFocusNotifications.kt',
+  ]) {
     File('${source.path}/$name').copySync('${activity.parent.path}/$name');
   }
   const resources = 'android/app/src/main/res';

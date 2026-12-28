@@ -11,6 +11,13 @@ String patchAndroidManifestXml(String xml) {
       '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application',
     );
   }
+  // Granted by Android only after the user explicitly enables this option.
+  if (!out.contains('android.permission.POST_NOTIFICATIONS')) {
+    out = out.replaceFirst(
+      '<application',
+      '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application',
+    );
+  }
   if (!out.contains('android:name="androidx.core.content.FileProvider"')) {
     out = out.replaceFirst('</application>', r'''    <provider
             android:name="androidx.core.content.FileProvider"

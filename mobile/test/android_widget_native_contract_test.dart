@@ -68,7 +68,7 @@ void main() {
     },
   );
 
-  test('manifest registers only a home widget receiver, no additional permissions, idempotent', () {
+  test('manifest registers only a home widget receiver and app-specific permissions, idempotent', () {
     const raw =
         '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
         '<application android:label="meow_focus"></application></manifest>';
@@ -88,6 +88,7 @@ void main() {
       [
         'android.permission.INTERNET',
         'android.permission.REQUEST_INSTALL_PACKAGES',
+        'android.permission.POST_NOTIFICATIONS',
       ],
     );
     expect(patchAndroidManifestXml(patched), patched);
