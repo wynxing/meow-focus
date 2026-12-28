@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Build the isolated Windows AMD64 prototype with the exact repository art."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+BREEDS = ("orange", "calico", "ragdoll", "siamese", "british_shorthair")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path, help="new ZIP path (never overwritten)")
+    parser.add_argument("--go", default="go")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    if output.suffix.lower() != ".zip" or output.exists():
+        parser.error("output must be a new .zip file")
+    with tempfile.TemporaryDirectory(prefix="meow-windows-") as temp:
+        root = Path(temp)
+        binary = root / "MeowFocus-Pet-Demo.exe"
+        env = {**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"}
+        subprocess.run([args.go, "build", "-trimpath", "-ldflags", "-H windowsgui -s -w",
+                        "-o", str(binary), "."], check=True, cwd=HERE, env=env)
+        if binary.read_bytes()[:2] != b"MZ":
+            raise RuntimeError("expected Windows PE binary")
+        assets = root / "assets"
+        assets.mkdir()
+        for breed in BREEDS:
+            for pose in ("home", "study"):
+                name = f"cat_{breed}_{pose}.png"
+                source = REPO / "mobile/assets/images/v2/cats" / name
+                shutil.copyfile(source, assets / name)
+        shutil.copyfile(HERE / "README.md", root / "README.md")
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            shutil.copyfile(REPO / name, root / name)
+        files = sorted(p for p in root.rglob("*") if p.is_file())
+        sums = root / "SHA256SUMS.txt"
+        sums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}\n"
+                                for p in files), encoding="utf-8")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        # 'x' deliberately fails rather than replacing an existing package.
+        with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as z:
+            for p in (*files, sums):
+                z.write(p, p.relative_to(root).as_posix())
+        with zipfile.ZipFile(output) as z:
+            damaged = z.testzip()
+            if damaged:
+                raise RuntimeError(f"damaged package entry: {damaged}")
+        print(f"{output.name}: {output.stat().st_size:,} bytes; SHA256 {hashlib.sha256(output.read_bytes()).hexdigest()}")
+
+
+if __name__ == "__main__":
+    main()
