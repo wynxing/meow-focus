@@ -16,6 +16,7 @@ import '../models/shared_goal.dart';
 import '../models/focus_run.dart';
 import '../network/api_client.dart';
 import '../storage/session_storage.dart';
+import '../widget/widget_snapshot.dart';
 
 class AppViewState {
   const AppViewState({
@@ -37,6 +38,7 @@ class AppViewState {
     this.serverUrl = 'http://localhost:8080/api/v1',
     this.activeFocusSessionId,
     this.activeCoupleId,
+    this.widgetCatEvidence,
     this.householdEpoch = 0,
     this.lastRealtimeNotice,
     this.showWelcomeGuide = true,
@@ -60,6 +62,7 @@ class AppViewState {
   final String serverUrl;
   final int? activeFocusSessionId;
   final int? activeCoupleId;
+  final WidgetCatEvidence? widgetCatEvidence;
   final int householdEpoch;
   final String? lastRealtimeNotice;
   final bool showWelcomeGuide;
@@ -106,6 +109,8 @@ class AppViewState {
     int? activeFocusSessionId,
     int? activeCoupleId,
     bool clearActiveCouple = false,
+    WidgetCatEvidence? widgetCatEvidence,
+    bool clearWidgetCat = false,
     bool clearActiveFocusSession = false,
     String? lastRealtimeNotice,
     bool clearRealtimeNotice = false,
@@ -134,6 +139,16 @@ class AppViewState {
         nextCooling != this.unbindCooling;
     return AppViewState(
       activeCoupleId: nextCouple,
+      widgetCatEvidence:
+          clearWidgetCat ||
+              !nextOnline ||
+              !nextSecure ||
+              !nextPaired ||
+              nextCooling ||
+              nextCouple == null
+          ? null
+          : (widgetCatEvidence ??
+                (epochChanged ? null : this.widgetCatEvidence)),
       householdEpoch: householdEpoch + (epochChanged ? 1 : 0),
       cat: cat ?? this.cat,
       self: self ?? this.self,
@@ -230,6 +245,20 @@ class AppController extends StateNotifier<AppViewState> {
   Timer? _sseReconnectTimer;
   bool _disposed = false;
   int _connectionEpoch = 0;
+  int _widgetSyncGeneration = 0;
+  int _widgetUnbindsInFlight = 0;
+
+  // Invalidate older in-flight dashboard reads without touching the
+  // existing business/navigation state. A logout begins before its IO.
+  void _clearWidgetEvidence() {
+    _widgetSyncGeneration++;
+    if (!_disposed && state.widgetCatEvidence != null) {
+      state = state.copyWith(clearWidgetCat: true);
+    }
+  }
+
+  WidgetCatEvidence? get currentWidgetCatEvidence =>
+      currentGoalScope == null ? null : state.widgetCatEvidence;
 
   FocusRunScope get focusRunScope => (
     online: state.isOnline,
@@ -878,6 +907,7 @@ class AppController extends StateNotifier<AppViewState> {
       newPassword,
     );
     if (!_disposed && epoch == _connectionEpoch) {
+      _clearWidgetEvidence();
       String notice = '密码已更新，请重新安全登录。';
       try {
         await accountVault.clear();
@@ -895,6 +925,7 @@ class AppController extends StateNotifier<AppViewState> {
     final session = apiClient.accountSession;
     final api = _secureApi;
     final epoch = ++_connectionEpoch;
+    _clearWidgetEvidence();
     _sseSub?.cancel();
     _sseReconnectTimer?.cancel();
     apiClient.clearAccount();
@@ -932,6 +963,8 @@ class AppController extends StateNotifier<AppViewState> {
     if (!state.isOnline || apiClient.currentUserId == null) return false;
     final scope = focusRunScope;
     final token = apiClient.authToken;
+    final widgetGeneration = ++_widgetSyncGeneration;
+    final widgetAllowed = _widgetUnbindsInFlight == 0;
     bool current() => _connectionMatches(scope, token);
     try {
       final results = await Future.wait([
@@ -941,9 +974,19 @@ class AppController extends StateNotifier<AppViewState> {
       if (!current()) return false;
       final dash = results[0];
       final shop = results[1];
-      _applyDashboardAndShop(dash, shop);
+      _applyDashboardAndShop(
+        dash,
+        shop,
+        allowWidgetEvidence:
+            widgetAllowed &&
+            _widgetUnbindsInFlight == 0 &&
+            widgetGeneration == _widgetSyncGeneration,
+      );
       return true;
     } catch (e) {
+      if (current() && widgetGeneration == _widgetSyncGeneration) {
+        _clearWidgetEvidence();
+      }
       if (current() && ApiClient.isNotPairedError(e)) {
         state = state.copyWith(clearActiveCouple: true);
         await _resetToUnpairedFromServer(current);
@@ -1011,8 +1054,9 @@ class AppController extends StateNotifier<AppViewState> {
 
   void _applyDashboardAndShop(
     Map<String, dynamic> dash,
-    Map<String, dynamic> shop,
-  ) {
+    Map<String, dynamic> shop, {
+    required bool allowWidgetEvidence,
+  }) {
     final coupleMap = dash['couple'] as Map<String, dynamic>?;
     final catMap = dash['cat'] as Map<String, dynamic>?;
     final selfMap = dash['self'] as Map<String, dynamic>?;
@@ -1058,9 +1102,27 @@ class AppController extends StateNotifier<AppViewState> {
         pid > 0 &&
         pid != uid &&
         ((a == uid && b == pid) || (b == uid && a == pid));
+    final account = apiClient.accountSession;
+    final widgetEvidence =
+        allowWidgetEvidence &&
+            verifiedCouple &&
+            state.secureAccount &&
+            account != null &&
+            account.userId == uid &&
+            account.baseUrl == state.serverUrl &&
+            account.baseUrl == apiClient.baseUrl &&
+            apiClient.authToken?.isNotEmpty == true &&
+            catMap != null
+        ? WidgetCatEvidence.fromVerifiedDashboard(
+            catMap,
+            DateTime.now().toUtc(),
+          )
+        : null;
     state = state.copyWith(
       activeCoupleId: verifiedCouple ? cid : null,
       clearActiveCouple: !verifiedCouple,
+      widgetCatEvidence: widgetEvidence,
+      clearWidgetCat: widgetEvidence == null,
       cat: catMap != null ? CatState.fromJson(catMap) : state.cat,
       self: selfMap != null ? PartnerSummary.fromJson(selfMap) : state.self,
       partner: partnerMap != null
@@ -1122,6 +1184,7 @@ class AppController extends StateNotifier<AppViewState> {
             await syncFromServer();
             break;
           case 'couple_unbind_updated':
+            _clearWidgetEvidence();
             state = state.copyWith(
               clearActiveCouple: true,
               lastRealtimeNotice: '解绑冷静期状态已更新',
@@ -1129,6 +1192,7 @@ class AppController extends StateNotifier<AppViewState> {
             await syncFromServer();
             break;
           case 'couple_archived':
+            _clearWidgetEvidence();
             state = state.copyWith(
               clearActiveCouple: true,
               lastRealtimeNotice: '共同领养已解除，个人数据已保留',
@@ -1771,6 +1835,8 @@ class AppController extends StateNotifier<AppViewState> {
 
   Future<String> requestUnbind() async {
     if (state.isOnline) {
+      _widgetUnbindsInFlight++;
+      _clearWidgetEvidence();
       try {
         final scope = focusRunScope;
         final token = apiClient.authToken;
@@ -1786,6 +1852,8 @@ class AppController extends StateNotifier<AppViewState> {
         return '已发起解绑，进入 24 小时冷静期，期间随时可撤销';
       } catch (e) {
         return ApiClient.describeError(e);
+      } finally {
+        _widgetUnbindsInFlight--;
       }
     }
     state = state.copyWith(unbindCooling: true);
@@ -1992,7 +2060,29 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   bool _closed = false;
   Timer? _timer;
   DateTime? _endsAt;
+  WidgetFocusEvidence? _widgetConfirmedFocus;
+  FocusRunScope? _widgetConfirmedScope;
   void Function()? _onComplete;
+
+  WidgetFocusEvidence? get currentWidgetFocusEvidence {
+    final run = _run;
+    if (_closed ||
+        _app == null ||
+        run == null ||
+        !run.online ||
+        run.legacy ||
+        run.sessionId == null ||
+        run.phase != 'running' ||
+        !state.isRunning ||
+        state.isStarting ||
+        state.isPending ||
+        _widgetConfirmedScope != _app.focusRunScope ||
+        !_app.matchesFocusRun(run) ||
+        _app.currentGoalScope == null) {
+      return null;
+    }
+    return _widgetConfirmedFocus;
+  }
 
   void selectPreset(int minutes) {
     if (state.isRunning ||
@@ -2057,6 +2147,8 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   }
 
   void _pending(String message) {
+    _widgetConfirmedFocus = null;
+    _widgetConfirmedScope = null;
     _timer?.cancel();
     _endsAt = null;
     if (_closed) return;
@@ -2073,6 +2165,14 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     if (_closed) return;
     _timer?.cancel();
     _endsAt = run.endsAt;
+    _widgetConfirmedFocus = run.online && !run.legacy && run.sessionId != null
+        ? WidgetFocusEvidence.fromConfirmedRun(
+            confirmedAt: _now().toUtc(),
+            deadline: run.endsAt,
+            targetMinutes: run.minutes,
+          )
+        : null;
+    _widgetConfirmedScope = _app?.focusRunScope;
     state = state.copyWith(
       targetMinutes: run.minutes,
       selectedTag: run.tag,
