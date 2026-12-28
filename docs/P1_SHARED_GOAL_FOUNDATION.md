@@ -35,6 +35,8 @@ and neither store reads partner focus sessions for the goal.
   requests return the original receipt without applying again. Changed payload
   or old household fails. A receipt contains no progress or partner history;
   obtain current state via a new authenticated read, never replay an old snapshot.
+  A read-only receipt lookup is scoped to the current household and authenticated
+  actor; after a membership change even an old receipt is inaccessible.
 
 Before public routing, implement explicit HTTP errors/receipt and client
 journal/scope binding, opt-in UI, no fallback that silently enables sharing,

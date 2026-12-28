@@ -41,6 +41,7 @@ type PetResult struct {
 
 type Store interface {
 	GetSharedGoal(userID int64, now time.Time) (SharedGoalView, error)
+	GetSharedGoalReceipt(userID, coupleID int64, requestID string) (SharedGoalReceipt, error)
 	ApplySharedGoal(userID int64, req SharedGoalCommand, clock func() time.Time) (SharedGoalReceipt, error)
 	ApplyAction(userID int64, req ActionRequest) (ActionReceipt, int64, error)
 	GetActionReceipt(userID int64, requestID string) (ActionReceipt, error)

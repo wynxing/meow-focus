@@ -254,6 +254,29 @@ func (m *MemoryStore) ApplySharedGoal(uid int64, r SharedGoalCommand, clock func
 	return receipt, nil
 }
 
+// A read-only receipt lookup lets a client reconcile a lost response without
+// issuing a new intent. It is deliberately unavailable after membership
+// changes, even if the caller owns an old receipt.
+func (m *MemoryStore) GetSharedGoalReceipt(uid, coupleID int64, id string) (SharedGoalReceipt, error) {
+	if coupleID <= 0 || !validFocusRequestID(id) {
+		return SharedGoalReceipt{}, ErrInvalidInput
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	cp, _, err := m.activeCoupleLocked(uid)
+	if err != nil {
+		return SharedGoalReceipt{}, err
+	}
+	if !goalMember(*cp, uid) || cp.ID != coupleID {
+		return SharedGoalReceipt{}, ErrForbidden
+	}
+	r, ok := m.goalReceipts[focusRequestKey{uid, id}]
+	if !ok || r.coupleID != coupleID {
+		return SharedGoalReceipt{}, ErrNotFound
+	}
+	return r.receipt, nil
+}
+
 func (m *MemoryStore) pauseSharedGoalLocked(coupleID int64) {
 	if g, ok := m.sharedGoals[coupleID]; ok && g.State != "paused" {
 		g.State = "paused"
@@ -382,6 +405,33 @@ func (p *PostgresStore) ApplySharedGoal(uid int64, r SharedGoalCommand, clock fu
 		return SharedGoalReceipt{}, err
 	}
 	return result, nil
+}
+
+func (p *PostgresStore) GetSharedGoalReceipt(uid, coupleID int64, id string) (SharedGoalReceipt, error) {
+	if coupleID <= 0 || !validFocusRequestID(id) {
+		return SharedGoalReceipt{}, ErrInvalidInput
+	}
+	ctx := context.Background()
+	var r SharedGoalReceipt
+	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		cp, _, err := p.activeCoupleAndCatTx(ctx, tx, uid, false)
+		if err != nil {
+			return err
+		}
+		if !goalMember(cp, uid) || cp.ID != coupleID {
+			return ErrForbidden
+		}
+		r.RequestID = id
+		err = tx.QueryRowContext(ctx, `SELECT outcome,revision FROM shared_goal_receipts WHERE user_id=$1 AND couple_id=$2 AND request_id=$3`, uid, coupleID, id).Scan(&r.Outcome, &r.Revision)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return SharedGoalReceipt{}, err
+	}
+	return r, nil
 }
 
 func pauseSharedGoalTx(ctx context.Context, tx *sql.Tx, coupleID int64) error {

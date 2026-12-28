@@ -85,6 +85,13 @@ func testSharedGoalLifecycle(t *testing.T, st Store) {
 	if again, err := st.ApplySharedGoal(a.ID, future, goalTestClock(now)); err != nil || again != rejected {
 		t.Fatalf("old rejected intent unexpectedly applied %+v %v", again, err)
 	}
+	if got, err := st.GetSharedGoalReceipt(a.ID, cp.ID, proposal.RequestID); err != nil || got != r {
+		t.Fatalf("lost response receipt %+v %v", got, err)
+	}
+	if _, err := st.GetSharedGoalReceipt(b.ID, cp.ID, proposal.RequestID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("partner receipt scope %v", err)
+	}
+
 	changed := proposal
 	changed.TargetMinutes = 55
 	if _, err := st.ApplySharedGoal(a.ID, changed, goalTestClock(now)); !errors.Is(err, ErrInvalidInput) {
@@ -212,6 +219,10 @@ func testSharedGoalLifecycle(t *testing.T, st Store) {
 	if _, err = st.ApplySharedGoal(a.ID, confirm2, goalTestClock(end)); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("cooling receipt %v", err)
 	}
+	if _, err := st.GetSharedGoalReceipt(a.ID, cp.ID, proposal.RequestID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("cooling read receipt %v", err)
+	}
+
 	if _, err = st.CancelUnbind(a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -234,6 +245,13 @@ func testSharedGoalLifecycle(t *testing.T, st Store) {
 	if g, err := st.GetSharedGoal(a.ID, end); err != nil || g.CoupleID != cp2.ID || g.State != "none" || g.Progress != nil || g.Revision != 0 {
 		t.Fatalf("archived household contribution leak %+v %v", g, err)
 	}
+	if _, err := st.GetSharedGoalReceipt(a.ID, cp.ID, proposal.RequestID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("archived receipt access %v", err)
+	}
+	if _, err := st.GetSharedGoalReceipt(a.ID, cp2.ID, proposal.RequestID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("receipt leaked into new household %v", err)
+	}
+
 	if _, err = st.ApplySharedGoal(a.ID, proposal, goalTestClock(end)); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("old couple command %v", err)
 	}
