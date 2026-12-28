@@ -11,6 +11,7 @@ import '../account/account_vault.dart';
 import '../audio/sound_service.dart';
 import '../models/app_models.dart';
 import '../models/focus_week.dart';
+import '../models/growth_memories.dart';
 import '../models/focus_run.dart';
 import '../network/api_client.dart';
 import '../storage/session_storage.dart';
@@ -1438,6 +1439,58 @@ class AppController extends StateNotifier<AppViewState> {
           state.activeFocusSessionId == sid) {
         state = state.copyWith(clearActiveFocusSession: true);
       }
+    }
+  }
+
+  /// Fresh, read-only view of the current shared household. No durable
+  /// cache, partner history, state mutation, or fallback to seeded demo data.
+  Future<GrowthMemories> fetchGrowthMemories() async {
+    if (!state.isOnline) {
+      return GrowthMemories.unavailable(
+        storage.load().isOnline
+            ? GrowthAvailability.disconnected
+            : GrowthAvailability.demo,
+      );
+    }
+    if (state.unbindCooling) {
+      return const GrowthMemories.unavailable(GrowthAvailability.cooling);
+    }
+    if (!state.isPaired || state.cat.id <= 0 || state.partner.userId <= 0) {
+      return const GrowthMemories.unavailable(GrowthAvailability.unpaired);
+    }
+    final scope = focusRunScope;
+    final token = apiClient.authToken;
+    final catId = state.cat.id;
+    final partnerId = state.partner.userId;
+    bool current() =>
+        _connectionMatches(scope, token) &&
+        apiClient.currentUserId == scope.userId &&
+        state.isPaired &&
+        !state.unbindCooling &&
+        state.cat.id == catId &&
+        state.partner.userId == partnerId;
+    if (token == null || token.isEmpty || !current()) {
+      return const GrowthMemories.unavailable(GrowthAvailability.disconnected);
+    }
+    try {
+      final dashboard = await apiClient.fetchDashboard();
+      if (!current()) {
+        return const GrowthMemories.unavailable(GrowthAvailability.changed);
+      }
+      return GrowthMemories.fromDashboard(
+        dashboard,
+        userId: scope.userId,
+        expectedPartnerId: partnerId,
+        expectedCatId: catId,
+      );
+    } catch (e) {
+      if (!current()) {
+        return const GrowthMemories.unavailable(GrowthAvailability.changed);
+      }
+      if (ApiClient.isNotPairedError(e)) {
+        return const GrowthMemories.unavailable(GrowthAvailability.unpaired);
+      }
+      rethrow;
     }
   }
 
