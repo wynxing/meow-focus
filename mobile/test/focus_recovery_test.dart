@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 20))
+library;
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meow_focus/core/models/focus_run.dart';
@@ -145,11 +148,17 @@ void main() {
       var now = DateTime.now().toUtc();
       final storage = InMemorySessionStorage();
       final app = AppController(storage: storage);
+      addTearDown(() {
+        if (app.mounted) app.dispose();
+      });
       final timer = FocusTimerNotifier(
         app: app,
         soundService: NoopSoundService(),
         now: () => now,
       );
+      addTearDown(() {
+        if (timer.mounted) timer.dispose();
+      });
       timer.selectPreset(10);
       await timer.startDurable();
       expect(timer.state.isRunning, true);
@@ -158,11 +167,17 @@ void main() {
       app.dispose();
       now = now.add(const Duration(minutes: 3));
       final app2 = AppController(storage: storage);
+      addTearDown(() {
+        if (app2.mounted) app2.dispose();
+      });
       final timer2 = FocusTimerNotifier(
         app: app2,
         soundService: NoopSoundService(),
         now: () => now,
       );
+      addTearDown(() {
+        if (timer2.mounted) timer2.dispose();
+      });
       await _flush();
       expect(timer2.state.isRunning, true);
       expect(timer2.state.remainingSeconds, 420);
@@ -182,11 +197,17 @@ void main() {
     var now = DateTime.now().toUtc();
     final storage = _FailOnceClearStorage();
     final app = AppController(storage: storage);
+    addTearDown(() {
+      if (app.mounted) app.dispose();
+    });
     final timer = FocusTimerNotifier(
       app: app,
       soundService: NoopSoundService(),
       now: () => now,
     );
+    addTearDown(() {
+      if (timer.mounted) timer.dispose();
+    });
     timer.selectPreset(10);
     await timer.startDurable();
     now = now.add(const Duration(minutes: 10));
@@ -197,11 +218,17 @@ void main() {
     timer.dispose();
     app.dispose();
     final app2 = AppController(storage: storage);
+    addTearDown(() {
+      if (app2.mounted) app2.dispose();
+    });
     final timer2 = FocusTimerNotifier(
       app: app2,
       soundService: NoopSoundService(),
       now: () => now,
     );
+    addTearDown(() {
+      if (timer2.mounted) timer2.dispose();
+    });
     await _flush();
     expect(storage.loadFocusRun(), isNull);
     expect((await app2.fetchPersonalFocusWeek()).totalSessions, 1);
@@ -217,11 +244,17 @@ void main() {
         ..loseStart = true
         ..loseFinish = true;
       final app = _OnlineApp(api, storage);
+      addTearDown(() {
+        if (app.mounted) app.dispose();
+      });
       final timer = FocusTimerNotifier(
         app: app,
         soundService: NoopSoundService(),
         now: () => now,
       );
+      addTearDown(() {
+        if (timer.mounted) timer.dispose();
+      });
       timer.selectPreset(10);
       await timer.startDurable();
       expect(timer.state.isPending, true);
@@ -247,22 +280,34 @@ void main() {
       final storage = InMemorySessionStorage();
       final api = _RecoveryClient(() => now);
       final app = _OnlineApp(api, storage);
+      addTearDown(() {
+        if (app.mounted) app.dispose();
+      });
       final timer = FocusTimerNotifier(
         app: app,
         soundService: NoopSoundService(),
         now: () => now,
       );
+      addTearDown(() {
+        if (timer.mounted) timer.dispose();
+      });
       timer.selectPreset(10);
       await timer.startDurable();
       timer.dispose();
       app.dispose();
       now = now.add(const Duration(minutes: 3));
       final app2 = _OnlineApp(api, storage);
+      addTearDown(() {
+        if (app2.mounted) app2.dispose();
+      });
       final timer2 = FocusTimerNotifier(
         app: app2,
         soundService: NoopSoundService(),
         now: () => now,
       );
+      addTearDown(() {
+        if (timer2.mounted) timer2.dispose();
+      });
       await _flush();
       expect(timer2.state.isRunning, true);
       expect(timer2.state.remainingSeconds, 420);
@@ -283,11 +328,17 @@ void main() {
       final storage = InMemorySessionStorage();
       final api = _RecoveryClient(() => now)..failAbort = true;
       final app = _OnlineApp(api, storage);
+      addTearDown(() {
+        if (app.mounted) app.dispose();
+      });
       final timer = FocusTimerNotifier(
         app: app,
         soundService: NoopSoundService(),
         now: () => now,
       );
+      addTearDown(() {
+        if (timer.mounted) timer.dispose();
+      });
       timer.selectPreset(10);
       await timer.startDurable();
       await timer.abortDurable();
@@ -310,11 +361,17 @@ void main() {
       final storage = InMemorySessionStorage();
       final api = _RecoveryClient(() => now);
       final app = _OnlineApp(api, storage);
+      addTearDown(() {
+        if (app.mounted) app.dispose();
+      });
       final timer = FocusTimerNotifier(
         app: app,
         soundService: NoopSoundService(),
         now: () => now,
       );
+      addTearDown(() {
+        if (timer.mounted) timer.dispose();
+      });
       timer.selectPreset(10);
       await timer.startDurable();
       final saved = storage.loadFocusRun();
