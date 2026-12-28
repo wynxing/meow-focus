@@ -14,6 +14,24 @@ import java.io.File
 import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
+    private var widgetChannel: MethodChannel? = null
+    private var pendingWidgetRoute: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        MeowWidgetProvider.destination(intent)?.let {
+            pendingWidgetRoute = it
+            widgetChannel?.invokeMethod("routeAvailable", null)
+        }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        widgetChannel?.setMethodCallHandler(null)
+        widgetChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     private fun updateFile() = File(File(cacheDir, "meow-update"), "update.apk")
 
     @Suppress("DEPRECATION")
@@ -70,6 +88,33 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AccountVault(applicationContext).register(flutterEngine.dartExecutor.binaryMessenger)
+        // Clear the preceding process's observation before Dart can restore
+        // credentials/relationships. Dart publishes only fresh evidence.
+        try { MeowWidgetProvider.clearAndRender(applicationContext) } catch (_: Exception) {}
+        MeowWidgetProvider.destination(intent)?.let { pendingWidgetRoute = it }
+        widgetChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/widget")
+        widgetChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "replaceSnapshot" -> try {
+                    if (MeowWidgetProvider.replace(applicationContext, call.arguments)) {
+                        result.success(null)
+                    } else result.error("WIDGET_STATE", "Cannot replace widget snapshot", null)
+                } catch (_: Exception) {
+                    try { MeowWidgetProvider.clearAndRender(applicationContext) } catch (_: Exception) {}
+                    result.error("WIDGET_STATE", "Cannot replace widget snapshot", null)
+                }
+                "hasWidgets" -> try {
+                    result.success(MeowWidgetProvider.ids(applicationContext).isNotEmpty())
+                } catch (_: Exception) { result.success(false) }
+                "consumeLaunchRoute" -> {
+                    val route = pendingWidgetRoute
+                    pendingWidgetRoute = null
+                    result.success(route)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/device")
             .setMethodCallHandler { call, result ->
                 if (call.method == "timezone") result.success(java.util.TimeZone.getDefault().id)

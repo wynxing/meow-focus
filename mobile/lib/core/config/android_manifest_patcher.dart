@@ -23,6 +23,20 @@ String patchAndroidManifestXml(String xml) {
         </provider>
     </application>''');
   }
+  if (!out.contains('android:name=".MeowWidgetProvider"')) {
+    out = out.replaceFirst('</application>', r'''    <receiver
+            android:name=".MeowWidgetProvider"
+            android:label="@string/meow_widget_name"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/meow_widget_info" />
+        </receiver>
+    </application>''');
+  }
   if (!out.contains('android:usesCleartextTraffic')) {
     out = out.replaceFirst(
       '<application',

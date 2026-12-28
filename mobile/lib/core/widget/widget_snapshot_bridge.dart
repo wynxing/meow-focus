@@ -61,3 +61,43 @@ class WidgetSnapshotPublisher {
     return work;
   }
 }
+
+/// Only the two existing sibling app pages can be opened by a widget click.
+/// A forged/malformed platform message cannot become an arbitrary route.
+String? widgetDestination(Object? value) =>
+    value is String && (value == '/room' || value == '/focus') ? value : null;
+
+class AndroidWidgetRouteBridge {
+  const AndroidWidgetRouteBridge({
+    MethodChannel channel = const MethodChannel('meow_focus/widget'),
+  }) : _channel = channel;
+  final MethodChannel _channel;
+
+  Future<String?> consumeLaunchRoute() async {
+    try {
+      return widgetDestination(
+        await _channel.invokeMethod<Object?>('consumeLaunchRoute'),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> hasWidgets() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasWidgets') == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void listen(Future<void> Function()? onAvailable) {
+    _channel.setMethodCallHandler(
+      onAvailable == null
+          ? null
+          : (call) async {
+              if (call.method == 'routeAvailable') await onAvailable();
+            },
+    );
+  }
+}
