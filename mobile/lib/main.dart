@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
 // ignore: deprecated_member_use
@@ -30,13 +31,49 @@ Future<void> main() async {
   );
 }
 
-class MeowFocusApp extends StatelessWidget {
+class MeowFocusApp extends ConsumerStatefulWidget {
   const MeowFocusApp({super.key});
 
   @override
+  ConsumerState<MeowFocusApp> createState() => _MeowFocusAppState();
+}
+
+class _MeowFocusAppState extends ConsumerState<MeowFocusApp> with WidgetsBindingObserver {
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Instantiate the timer independent of the focus tab, so recovery also
+    // runs when the user relaunches into the room.
+    ref.read(focusTimerProvider.notifier);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(focusTimerProvider.notifier).recover());
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    ref.listen(focusTimerProvider, (previous, next) {
+      if (next.completedNotice != null && next.completedNotice != previous?.completedNotice &&
+          appRouter.routeInformationProvider.value.uri.path != '/focus') {
+        _messengerKey.currentState?.showSnackBar(SnackBar(content: Text(next.completedNotice!)));
+      }
+    });
     return MaterialApp.router(
       title: '喵时 MeowFocus',
+      scaffoldMessengerKey: _messengerKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.warmTheme,
       routerConfig: appRouter,

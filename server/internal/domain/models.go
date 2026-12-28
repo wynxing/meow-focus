@@ -72,6 +72,7 @@ type Cat struct {
 }
 
 type FocusSession struct {
+	Recoverable   bool       `json:"-"`
 	ID            int64      `json:"id"`
 	UserID        int64      `json:"user_id"`
 	CoupleID      *int64     `json:"couple_id,omitempty"`
