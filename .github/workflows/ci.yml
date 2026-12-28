@@ -91,3 +91,75 @@ jobs:
             mobile/test/goldens/**
           if-no-files-found: ignore
           retention-days: 7
+
+  android-device-smoke:
+    # Opt-in on the isolated device-acceptance branch; standard PR CI remains fast.
+    if: github.event_name == 'pull_request' && github.head_ref == 'muse-lite/p2-device-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - name: Build baseline and candidate with runner-local debug signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/meow-baseline"
+          mkdir -p "$baseline"
+          git archive c52c823adb4f84e2bbdd88f1155817e30adfd2d6 | tar -x -C "$baseline"
+          build() (
+            cd "$1/mobile"
+            flutter pub get
+            flutter create . --platforms=android --org com.wynxing --project-name meow_focus
+            dart run tool/patch_android_manifest.dart
+            flutter build apk --debug --target-platform android-x64 --build-number "$2" --build-name "$3"
+            cp build/app/outputs/flutter-apk/app-debug.apk "$4"
+          )
+          build "$baseline" 16 1.0.7 "$RUNNER_TEMP/baseline.apk"
+          build "$GITHUB_WORKSPACE" 17 1.1.0-acceptance "$RUNNER_TEMP/candidate.apk"
+      - name: Prepare isolated Android 35 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-meow-ci-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -w /dev/kvm
+          sdkmanager --install "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name meow-smoke --package "system-images;android-35;google_apis;x86_64" --device pixel_6
+          mkdir -p "$RUNNER_TEMP/meow-device-evidence"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd meow-smoke -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/meow-device-evidence/emulator.log" 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 4; done'
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2400
+          adb shell wm density 440
+          adb shell getprop ro.build.version.sdk
+      - name: Build separate widget fixture host (debug only)
+        shell: bash
+        run: |
+          bash mobile/tool/android_widget_fixture/build.sh "$RUNNER_TEMP/widget-fixture-host.apk"
+      - name: Exercise real installed application
+        shell: bash
+        run: |
+          python3 mobile/tool/android_device_smoke.py "$RUNNER_TEMP/baseline.apk" "$RUNNER_TEMP/candidate.apk" "$RUNNER_TEMP/meow-device-evidence" --p2-native --widget-host-apk "$RUNNER_TEMP/widget-fixture-host.apk"
+      - name: Save synthetic-device evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meow-android-device-evidence
+          path: ${{ runner.temp }}/meow-device-evidence/
+          if-no-files-found: ignore
+          retention-days: 7

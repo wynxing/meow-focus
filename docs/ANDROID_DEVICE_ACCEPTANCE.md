@@ -21,3 +21,49 @@ The next device stages are isolated online accounts and expired focus
 settlement, then separate TLS account claim/recovery and Android Keystore
 runtime verification. Keep production data, official signing secrets and user
 devices out of these tests. The official v1.0.7 release is unchanged.
+
+## P2 release-candidate extension (local, not yet executed)
+
+The next opt-in branch is `muse-lite/p2-device-acceptance`, based on the
+combined #57 candidate. This local workflow change is **not authorized for
+push yet** (requires GitHub workflow scope). It must not be merged into the
+release branch by default. It retains baseline 1.0.7 / version 16 and uses
+version 17 only for the disposable emulator candidate; it does not change
+mobile/pubspec.yaml, official signing, tags or production. The x86_64 debug
+APK is for the isolated emulator, not a replacement for the officially signed
+phone installation.
+
+Additional planned assertions:
+
+- Android runtime notifications are off after upgrade. Opening the real
+  notification settings doesn't request permission. Explicit switch triggers
+  actual Android 35 notification permission dialog; deny/allow and personal
+  versus companion independent settings are checked in the installed app's
+  device-only preference. Demo mode must not create a notification.
+- A separate `com.wynxing.meow_focus.widgetfixture` test-only native host
+  is compiled with platform/build tools and disposable debug signature. It
+  has no Internet permissions and uses actual Android AppWidgetHost APIs.
+  On the fresh emulator only, shell grants that host binding (not the real
+  app). Test binds actual receiver, observes safe blank RemoteViews in demo,
+  resizes, clicks actual immutable PendingIntent to open room, checks no
+  focus timer was created, removes the widget, revokes host grant/uninstalls.
+  This checks the system AppWidgetHost path, not Pixel Launcher placement
+  or real secure account snapshots.
+- Synthetic screenshots and hierarchy, emulator log and logcat uploaded
+  only from this isolated run, no account or production data.
+- Existing Android setup still requires actual hosted KVM/device run and
+  workflow authorization; shell and Python syntax checks alone are not
+  passing Android device evidence.
+
+Sources for the isolated fixture: Android Developers
+[Build a widget host](https://developer.android.com/develop/ui/views/appwidgets/host)
+and AOSP CTS
+[AppWidget binding test](https://android.googlesource.com/platform/cts/+/acf4a436e34e8611eb78226fedb3e516ec14d0de/tests/tests/appwidget/src/android/appwidget/cts/AppWidgetTest.java)
+describe host allocation and test-only shell binding grants.
+
+Local static preparation: the workflow YAML, Python syntax and shell syntax
+were checked. The separate fixture host was actually compiled with a verified
+Android 35 platform/build-tools download and Eclipse Java compiler, D8/aapt2
+and a disposable debug key; apksigner verified v2/v3 and package identity.
+No emulator or app was run. CI will use its standard JDK javac and ephemeral
+debug keystore.
