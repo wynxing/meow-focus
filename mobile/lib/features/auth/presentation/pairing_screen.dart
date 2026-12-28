@@ -276,9 +276,53 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                                                       online:
                                                           state.isOnline &&
                                                           state.secureAccount,
+                                                      allowClearLocal:
+                                                          state.secureAccount,
                                                     ),
                                               );
                                             } else {
+                                              final confirmed =
+                                                  await showDialog<bool>(
+                                                    context: context,
+                                                    builder: (context) =>
+                                                        AlertDialog(
+                                                          title: const Text(
+                                                            '连接旧版测试后端？',
+                                                          ),
+                                                          content: const Text(
+                                                            '旧版仅使用昵称而非真实账号凭据，请只连接你信任的隔离测试服务。正式安全登录请填写 HTTPS 服务器地址。',
+                                                          ),
+                                                          actions: [
+                                                            TextButton(
+                                                              onPressed: () =>
+                                                                  Navigator.pop(
+                                                                    context,
+                                                                    false,
+                                                                  ),
+                                                              child: const Text(
+                                                                '取消',
+                                                              ),
+                                                            ),
+                                                            FilledButton(
+                                                              onPressed: () =>
+                                                                  Navigator.pop(
+                                                                    context,
+                                                                    true,
+                                                                  ),
+                                                              child: const Text(
+                                                                '继续旧版测试',
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                  );
+                                              if (!context.mounted) return;
+                                              if (confirmed != true) {
+                                                setState(
+                                                  () => _connecting = false,
+                                                );
+                                                return;
+                                              }
                                               msg = await controller
                                                   .connectAndLogin(
                                                     serverUrl: _serverCtrl.text,

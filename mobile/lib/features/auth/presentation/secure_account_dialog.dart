@@ -13,11 +13,13 @@ class SecureAccountDialog extends StatefulWidget {
     required this.controller,
     required this.serverUrl,
     required this.online,
+    this.allowClearLocal = false,
   });
 
   final AppController controller;
   final String serverUrl;
   final bool online;
+  final bool allowClearLocal;
 
   @override
   State<SecureAccountDialog> createState() => _SecureAccountDialogState();
@@ -28,6 +30,7 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
   final _password = TextEditingController();
   final _code = TextEditingController();
   final _oldPassword = TextEditingController();
+  final _confirmPassword = TextEditingController();
   late _AccountAction _action;
   bool _busy = false;
   String? _error;
@@ -46,6 +49,7 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
     _password.dispose();
     _code.dispose();
     _oldPassword.dispose();
+    _confirmPassword.dispose();
     super.dispose();
   }
 
@@ -54,11 +58,12 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
       _action = value;
       _error = null;
       _password.clear();
+      _confirmPassword.clear();
       _code.clear();
     });
   }
 
-  Future<void> _showRecovery(String code) async {
+  Future<void> _showRecovery(AccountEnrollment enrollment) async {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -66,7 +71,7 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
       builder: (context) => PopScope(
         canPop: false,
         child: AlertDialog(
-          title: const Text('请保存你的恢复码'),
+          title: Text('请保存账号 #${enrollment.userId} 的恢复码'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -74,13 +79,15 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
               children: [
                 const Text('恢复码只能使用一次，请保存到自己的密码管理器。不要在聊天中发送或与搭档共用。'),
                 const SizedBox(height: 12),
-                SelectableText(code),
+                SelectableText(enrollment.recoveryCode),
                 const SizedBox(height: 8),
                 TextButton.icon(
                   icon: const Icon(Icons.copy),
                   label: const Text('复制恢复码'),
                   onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: code));
+                    await Clipboard.setData(
+                      ClipboardData(text: enrollment.recoveryCode),
+                    );
                     if (context.mounted) {
                       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                         const SnackBar(content: Text('已复制，请妥善保管并清除剪贴板')),
@@ -104,6 +111,11 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
 
   Future<void> _submit() async {
     if (_busy) return;
+    if (_action != _AccountAction.login &&
+        _password.text != _confirmPassword.text) {
+      setState(() => _error = '两次输入的新密码不一致。');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -142,7 +154,8 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
         _password.clear();
         _code.clear();
         _oldPassword.clear();
-        await _showRecovery(enrollment.recoveryCode);
+        _confirmPassword.clear();
+        await _showRecovery(enrollment);
         if (!mounted) return;
         if (_action == _AccountAction.changePassword) {
           Navigator.of(context).pop('密码与恢复码已更新，请重新登录。');
@@ -161,6 +174,36 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _clearLocal() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('清除本机登录凭据？'),
+        content: const Text(
+          '不会删除猫咪、共养、专注记录或本机计时日志。之后需要重新输入账号密码；离线时不能保证服务端会话已撤销。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('清除本机凭据'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    setState(() => _busy = true);
+    final result = await widget.controller.signOutSecureAccount();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = result;
+    });
   }
 
   @override
@@ -263,6 +306,20 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
                       labelText: signIn ? '密码' : '新密码（至少15字符）',
                     ),
                   ),
+                  if (!signIn)
+                    TextField(
+                      controller: _confirmPassword,
+                      enabled: !_busy,
+                      obscureText: true,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      decoration: const InputDecoration(labelText: '再次输入新密码'),
+                    ),
+                  if (widget.allowClearLocal && !widget.online)
+                    TextButton(
+                      onPressed: _busy ? null : _clearLocal,
+                      child: const Text('清除本机登录凭据'),
+                    ),
                   if (_error != null) ...[
                     const SizedBox(height: 8),
                     Text(
