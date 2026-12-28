@@ -81,8 +81,9 @@ class FocusRun {
 
   factory FocusRun.decode(String raw) {
     final data = jsonDecode(raw);
-    if (data is! Map<String, dynamic>)
+    if (data is! Map<String, dynamic>) {
       throw const FormatException('Invalid focus run');
+    }
     final key = data['key'],
         online = data['online'],
         userId = data['user_id'],
@@ -117,8 +118,9 @@ class FocusRun {
       throw const FormatException('Invalid focus run fields');
     }
     final time = DateTime.tryParse(end);
-    if (time == null || !time.isUtc)
+    if (time == null || !time.isUtc) {
       throw const FormatException('Invalid focus deadline');
+    }
     return FocusRun(
       key: key,
       online: online,

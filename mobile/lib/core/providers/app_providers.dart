@@ -1301,7 +1301,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
           if (!_same(run,scope)) { _pending('请切回原账号恢复'); return; }
           response = await _app.apiClient.startRecoverableFocus(requestId: run.key, tag: run.tag, targetMinutes: run.minutes);
         }
-        if (_same(run,scope)) await _acceptStart(run,response,scope); else { _pending('请切回原账号恢复'); }
+        if (_same(run,scope)) { await _acceptStart(run,response,scope); } else { _pending('请切回原账号恢复'); }
         return;
       }
       if (run.phase == 'running') {
@@ -1362,7 +1362,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     if (!run.online) {
       final msg = run.phase == 'abort' ? '已结束本次专注' : await _app!.settleLocalRecoveredRun(run);
       if (!_same(run,scope)) { _pending('请切回原账号恢复'); return; }
-      await _clearRun(msg, run.phase != 'abort');
+      await _clearRun(msg, run.phase != 'abort', run, scope);
       return;
     }
     Map<String,dynamic> sess;
@@ -1382,14 +1382,18 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     if (!_same(run,scope)) { _pending('请切回原账号恢复'); return; }
     final completed = sess['status'] == 'completed';
     final message = completed ? '专注完成！获得 ${sess['coins_earned']} 金币' : '本次专注已取消';
-    await _clearRun(message,completed);
+    await _clearRun(message,completed,run,scope);
     if (_same(run,scope)) await _app!.syncFromServer();
   }
 
-  Future<void> _clearRun(String message, bool completed) async {
+  Future<void> _clearRun(String message, bool completed, FocusRun run, FocusRunScope scope) async {
     await _persist(null);
     _timer?.cancel(); _endsAt = null;
     if (_closed) return;
+    if (!_same(run,scope)) {
+      state = state.copyWith(isPending:false,isRunning:false,isStarting:false,remainingSeconds:state.targetMinutes*60, clearNotice:true,clearCompletion:true);
+      return;
+    }
     state = state.copyWith(isPending:false,isRunning:false,isStarting:false,remainingSeconds:state.targetMinutes*60,
       notice:message, completedNotice:completed ? message : null, clearCompletion: !completed);
     unawaited(_sound.stopWhiteNoise());
