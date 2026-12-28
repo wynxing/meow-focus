@@ -70,11 +70,12 @@ class _DashboardClient extends ApiClient {
   @override
   Future<Map<String, dynamic>> fetchDashboard() async {
     reads++;
-    if (fail)
+    if (fail) {
       throw DioException(
         requestOptions: RequestOptions(),
         type: DioExceptionType.connectionError,
       );
+    }
     return pending == null ? dashboard : await pending!.future;
   }
 }
