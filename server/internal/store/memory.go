@@ -28,6 +28,9 @@ type MemoryStore struct {
 	focusSessions      map[int64]*domain.FocusSession
 	focusRequests      map[focusRequestKey]int64
 	actionReceipts     map[focusRequestKey]actionRecord
+	noteBoards         map[int64]quietNoteBoard
+	notes              map[quietNoteKey]quietNoteRecord
+	noteReceipts       map[focusRequestKey]quietNoteReceiptRecord
 	sharedGoals        map[int64]SharedGoalView
 	goalReceipts       map[focusRequestKey]goalReceiptRecord
 	shopCatalog        []domain.ShopItem
@@ -70,6 +73,9 @@ func NewMemoryStore() *MemoryStore {
 		focusSessions:      make(map[int64]*domain.FocusSession),
 		focusRequests:      make(map[focusRequestKey]int64),
 		actionReceipts:     make(map[focusRequestKey]actionRecord),
+		noteBoards:         make(map[int64]quietNoteBoard),
+		notes:              make(map[quietNoteKey]quietNoteRecord),
+		noteReceipts:       make(map[focusRequestKey]quietNoteReceiptRecord),
 		sharedGoals:        make(map[int64]SharedGoalView),
 		goalReceipts:       make(map[focusRequestKey]goalReceiptRecord),
 		shopCatalog:        catalog,
@@ -250,6 +256,7 @@ func (m *MemoryStore) RequestUnbind(userID int64, immediate bool) (domain.Couple
 
 	effectiveAt := now.Add(domain.UnbindCooldown)
 	m.pauseSharedGoalLocked(cp.ID)
+	m.disableQuietNotesLocked(cp.ID)
 	cp.Status = "cooling"
 	cp.UnbindRequestedBy = &userID
 	cp.UnbindEffectiveAt = &effectiveAt
@@ -811,6 +818,7 @@ func (m *MemoryStore) activeCoupleLocked(userID int64) (*domain.Couple, *domain.
 
 func (m *MemoryStore) archiveCoupleLocked(cp *domain.Couple) {
 	m.pauseSharedGoalLocked(cp.ID)
+	m.disableQuietNotesLocked(cp.ID)
 	cp.Status = "archived"
 	delete(m.inviteIndex, cp.InviteCode)
 	delete(m.userCouple, cp.UserAID)

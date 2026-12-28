@@ -292,6 +292,9 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 			if err := pauseSharedGoalTx(ctx, tx, cp.ID); err != nil {
 				return err
 			}
+			if err := disableQuietNotesTx(ctx, tx, cp.ID); err != nil {
+				return err
+			}
 			row := tx.QueryRowContext(ctx, `
 				UPDATE couples SET status = 'archived'
 				WHERE id = $1
@@ -305,6 +308,9 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 			return nil
 		}
 		if err := pauseSharedGoalTx(ctx, tx, cp.ID); err != nil {
+			return err
+		}
+		if err := disableQuietNotesTx(ctx, tx, cp.ID); err != nil {
 			return err
 		}
 		effectiveAt := now.Add(domain.UnbindCooldown)

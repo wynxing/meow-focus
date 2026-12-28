@@ -40,6 +40,9 @@ type PetResult struct {
 }
 
 type Store interface {
+	GetQuietNotes(userID int64) (QuietNoteView, error)
+	ApplyQuietNote(userID int64, req QuietNoteCommand, clock func() time.Time) (QuietNoteReceipt, error)
+	GetQuietNoteReceipt(userID, coupleID int64, requestID string) (QuietNoteReceipt, error)
 	GetSharedGoal(userID int64, now time.Time) (SharedGoalView, error)
 	GetSharedGoalReceipt(userID, coupleID int64, requestID string) (SharedGoalReceipt, error)
 	ApplySharedGoal(userID int64, req SharedGoalCommand, clock func() time.Time) (SharedGoalReceipt, error)
