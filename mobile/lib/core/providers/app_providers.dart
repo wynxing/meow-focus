@@ -206,8 +206,9 @@ class AppController extends StateNotifier<AppViewState> {
   bool _connectionMatches(FocusRunScope scope, String? legacyToken) {
     if (_disposed ||
         focusRunScope != scope ||
-        apiClient.baseUrl != scope.serverUrl)
+        apiClient.baseUrl != scope.serverUrl) {
       return false;
+    }
     if (scope.serverId != null) {
       final account = apiClient.accountSession;
       return account != null &&
@@ -231,8 +232,9 @@ class AppController extends StateNotifier<AppViewState> {
   }
 
   Future<String> settleLocalRecoveredRun(FocusRun run) async {
-    if (!matchesFocusRun(run) || run.online)
+    if (!matchesFocusRun(run) || run.online) {
       throw StateError('Connection changed');
+    }
     final raw = storage.loadLocalFocusWeek();
     final data = raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
     // The receipt marker is written atomically with the history aggregate.
@@ -1779,8 +1781,9 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
         _run != null ||
         state.isPending ||
         state.isRunning ||
-        _closed)
+        _closed) {
       return;
+    }
     final scope = _app.focusRunScope;
     var run = FocusRun(
       key: FocusRun.newKey(),
@@ -1859,12 +1862,13 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
           _pending('专注保存异常，请重试');
           return;
         }
-        if (!_closed)
+        if (!_closed) {
           state = state.copyWith(
             isStarting: false,
             isPending: false,
             notice: code == 409 ? '已有其他专注，请先结束' : '无法开始专注',
           );
+        }
       } else {
         _pending('启动结果待确认，请重试同步');
       }
@@ -1930,12 +1934,13 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
             return;
           }
           await _persist(null);
-          if (!_closed)
+          if (!_closed) {
             state = state.copyWith(
               isStarting: false,
               isPending: false,
               notice: '旧后端无法确认启动，请重新开始',
             );
+          }
           return;
         }
         Map<String, dynamic> response;
@@ -1944,8 +1949,9 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
         } catch (e) {
           if (e is! DioException ||
               e.response?.statusCode != 404 ||
-              ApiClient.isUnsupportedFocusRecovery(e))
+              ApiClient.isUnsupportedFocusRecovery(e)) {
             rethrow;
+          }
           if (!userRetry) {
             _pending('启动尚未确认，请重试同步');
             return;
@@ -1996,8 +2002,9 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
       _pending('专注记录待同步，请重试');
     } finally {
       _busy = false;
-      if (!_closed && state.isStarting)
+      if (!_closed && state.isStarting) {
         state = state.copyWith(isStarting: false);
+      }
     }
   }
 
@@ -2195,8 +2202,9 @@ final focusTimerProvider =
         if (previous?.isOnline != next.isOnline ||
             previous?.self.userId != next.self.userId ||
             previous?.serverUrl != next.serverUrl ||
-            previous?.secureAccount != next.secureAccount)
+            previous?.secureAccount != next.secureAccount) {
           timer.onConnectionChanged();
+        }
       });
       return timer;
     });
