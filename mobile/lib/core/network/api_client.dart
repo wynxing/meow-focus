@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../account/secure_account_api.dart';
 import '../models/shared_goal.dart';
+import '../models/quiet_note.dart';
 
 class SseEvent {
   const SseEvent({required this.type, required this.data});
@@ -385,6 +386,39 @@ class ApiClient {
     _requireGoalAccount();
     final res = await dio.get<Map<String, dynamic>>(
       '/couples/shared-goal/receipts/${command.coupleId}/${command.requestId}',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchQuietNotes() async {
+    _requireGoalAccount();
+    final res = await dio.get<Map<String, dynamic>>(
+      '/couples/quiet-notes',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> applyQuietNote(
+    QuietNoteIntent intent,
+    String? body,
+  ) async {
+    _requireGoalAccount();
+    final res = await dio.post<Map<String, dynamic>>(
+      '/couples/quiet-notes/command',
+      data: intent.command(body),
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchQuietNoteReceipt(
+    QuietNoteIntent intent,
+  ) async {
+    _requireGoalAccount();
+    final res = await dio.get<Map<String, dynamic>>(
+      '/couples/quiet-notes/receipts/${intent.coupleId}/${intent.requestId}',
       options: _authOptions(),
     );
     return res.data ?? {};
