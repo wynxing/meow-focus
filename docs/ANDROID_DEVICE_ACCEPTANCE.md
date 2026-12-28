@@ -91,3 +91,11 @@ name; the two tools did not agree on their AVD directory. Use an explicit
 runner-local ANDROID_AVD_HOME and AVD path, verify the ini/config files and
 both tools' device lists before boot. No application device assertion has
 executed yet.
+
+Run 52298469336 successfully booted the Android 35 emulator, compiled the
+widget host, installed version 16, dismissed the real baseline welcome
+dialog, and checked the persisted preference. The actual in-place candidate
+installation then returned exit status 1. Capture package manager stdout and
+stderr plus installed package diagnostics, and check both built APK names,
+version codes and signer digests before attempting the upgrade again. Do not
+use uninstall, allow-downgrade or signature bypass to count as an upgrade.

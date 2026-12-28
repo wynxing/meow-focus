@@ -220,6 +220,21 @@ jobs:
         shell: bash
         run: |
           bash mobile/tool/android_widget_fixture/build.sh "$RUNNER_TEMP/widget-fixture-host.apk"
+      - name: Verify same-signer APK identity before upgrade
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/meow-device-evidence"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for name in baseline candidate; do
+            "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/$name.apk" | tee "$evidence/$name-signature.txt"
+            "$tools/aapt2" dump badging "$RUNNER_TEMP/$name.apk" | sed -n '1p' | tee "$evidence/$name-package.txt"
+          done
+          baseline_digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$evidence/baseline-signature.txt")"
+          candidate_digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$evidence/candidate-signature.txt")"
+          test -n "$baseline_digest" && test "$baseline_digest" = "$candidate_digest"
+          grep -Fq "name='com.wynxing.meow_focus' versionCode='16'" "$evidence/baseline-package.txt"
+          grep -Fq "name='com.wynxing.meow_focus' versionCode='17'" "$evidence/candidate-package.txt"
       - name: Exercise real installed application
         shell: bash
         run: |

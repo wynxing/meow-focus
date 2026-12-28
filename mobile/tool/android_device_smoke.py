@@ -20,7 +20,15 @@ NOTIFICATION_PREF = "flutter.meow.action.v1.local-notifications.v1.preferences"
 
 
 def adb(*args, timeout=60, binary=False):
-    proc = subprocess.run(["adb", *args], capture_output=True, timeout=timeout, check=True)
+    proc = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    if proc.returncode:
+        # The device is a fresh synthetic emulator; keep package-manager error
+        # codes rather than hiding the cause behind CalledProcessError.
+        stdout = proc.stdout.decode("utf-8", errors="replace")
+        stderr = proc.stderr.decode("utf-8", errors="replace")
+        if args and args[0] == "install":
+            print(f"adb install failed ({proc.returncode}): {stdout[-4000:]} {stderr[-4000:]}", flush=True)
+        proc.check_returncode()
     return proc.stdout if binary else proc.stdout.decode("utf-8", errors="replace")
 
 
@@ -230,7 +238,12 @@ def main():
         tap("知道了")
         wait_for(lambda: prefs().get("flutter.meow.show_welcome_guide") == "false", "baseline welcome preference")
         adb("shell", "am", "force-stop", PACKAGE)
-        assert "Success" in adb("install", "-r", args.candidate, timeout=120)
+        try:
+            assert "Success" in adb("install", "-r", args.candidate, timeout=120)
+        except subprocess.CalledProcessError as failure:
+            (evidence / "upgrade-install-error.txt").write_bytes((failure.stdout or b"") + b"\n" + (failure.stderr or b""))
+            (evidence / "package-before-upgrade.txt").write_text(adb("shell", "dumpsys", "package", PACKAGE), encoding="utf-8")
+            raise
         package_version(17)
         assert prefs().get("flutter.meow.show_welcome_guide") == "false", "Upgrade lost actual app setting"
         launch()
@@ -279,7 +292,7 @@ def main():
     finally:
         try:
             screenshot(evidence, "final")
-            (evidence / "app-logcat.txt").write_text(adb("logcat", "-d", "-t", "600"), encoding="utf-8")
+            (evidence / "app-logcat.txt").write_text(adb("logcat", "-d", "-t", "3000"), encoding="utf-8")
         except (subprocess.SubprocessError, ET.ParseError):
             print("Final emulator evidence unavailable", flush=True)
 
