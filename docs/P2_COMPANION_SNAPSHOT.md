@@ -4,7 +4,7 @@ Windows 原型的身体动画已独立完成，跨端最重要的约束是不创
 
 ## 能力发现和读取
 
-安全账号 HTTPS 的 `GET /healthz` 新增 `"companion_snapshot":"v1"`；旧版/legacy 未声明且没有对应业务路由。未来 Windows 客户端必须先核实 `auth_mode:"account"`、指定服务器 ID、可信 TLS 证书及 capability，再由本人显式登录。拒绝重定向，不允许 HTTP、legacy JWT、昵称冒充、输入其他 UID 或凭据放 URL。
+安全账号 HTTPS 的 `GET /healthz` 新增 `"companion_snapshot":"v1"`；旧版/legacy 未声明且没有对应业务路由。未来 Windows 客户端必须先核实 `auth_mode:"account"`、指定服务器 ID、可信 TLS 证书及 capability，再由本人显式登录。拒绝重定向，不允许 HTTP、legacy JWT、昵称冒充、输入其他 UID 或凭据放 URL。安全 TLS 路由附带 `X-MeowFocus-Server-ID`（与健康接口的公开实例身份一致），客户端在 probe 后拒绝任何身份不一致的响应。
 
 `GET /api/v1/companion/snapshot`，无查询、请求正文或写操作，请求 header `Authorization: Bearer <当前安全访问令牌>`。响应 `Cache-Control: no-store`。只返回下列精确白名单字段（示例数值）：
 

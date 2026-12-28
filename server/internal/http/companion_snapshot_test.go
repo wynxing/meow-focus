@@ -64,6 +64,15 @@ func testCompanionSecureHTTP(t *testing.T, f goalFixture) {
 	if h["companion_snapshot"] != "v1" || h["auth_mode"] != "account" {
 		t.Fatal("missing capability")
 	}
+	req, _ := http.NewRequest("GET", server.URL+"/healthz", nil)
+	response, e := server.Client().Do(req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	response.Body.Close()
+	if response.Header.Get("X-MeowFocus-Server-ID") != "companion-fixture-instance" {
+		t.Fatal("missing TLS instance header")
+	}
 	get("", 401)
 	old, err := httpx.SignToken(f.a, "fictional-legacy-key", time.Now(), time.Hour)
 	if err != nil {

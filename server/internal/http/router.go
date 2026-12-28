@@ -144,6 +144,9 @@ func buildRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecr
 			httpx.WriteJSON(w, http.StatusUpgradeRequired, map[string]string{"error": "https_required"})
 			return
 		}
+		// The same instance identity is authenticated by this TLS response;
+		// native clients reject a changed instance between probe and data read.
+		w.Header().Set("X-MeowFocus-Server-ID", serverID)
 		if token := httpx.BearerToken(r); token != "" {
 			if uid, _, e := svc.Authenticate(token); e == nil {
 				r = httpx.WithVerifiedUser(r, uid)

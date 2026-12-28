@@ -14,7 +14,7 @@ import (
 )
 
 // Win32 layered window and notification-area API. No service, hooks,
-// persistent settings, network, startup entry or global hotkey. Cursor
+// persistent settings, background services, startup entry or global hotkey. Cursor
 // position is read only while the animation is visible and enabled.
 var (
 	user32                = syscall.NewLazyDLL("user32.dll")
@@ -83,6 +83,8 @@ const (
 	wmTray           = 0x8001
 	wmTimer          = 0x0113
 	wmSettingChange  = 0x001A
+	wmTimeChange     = 0x001E
+	wmPowerBroadcast = 0x0218
 	swpNoSize        = 0x0001
 	swpNoMove        = 0x0002
 	swpNoZOrder      = 0x0004
@@ -163,18 +165,28 @@ var (
 )
 
 type shell struct {
-	hwnd, icon, taskbarCreated        uintptr
-	dir                               string
-	a                                 appearance
-	top, pass, hidden, tray, dragging bool
-	dragCursor, dragOrigin            point
-	dragMoved                         bool
-	rig                               *aliveRig
-	motion                            *motion
-	reduced, animating                bool
-	lastFrame                         time.Time
-	dc, bitmap, oldBitmap             uintptr
-	bits                              unsafe.Pointer
+	hwnd, icon, taskbarCreated                     uintptr
+	dir                                            string
+	a                                              appearance
+	top, pass, hidden, tray, dragging              bool
+	dragCursor, dragOrigin                         point
+	dragMoved                                      bool
+	rig                                            *aliveRig
+	motion                                         *motion
+	reduced, animating                             bool
+	lastFrame                                      time.Time
+	dc, bitmap, oldBitmap                          uintptr
+	bits                                           unsafe.Pointer
+	loginDialog                                    *loginDialog
+	authSerial                                     uint64
+	authResults                                    chan loginResult
+	pollResults                                    chan nativePollResult
+	connection                                     *companionConnection
+	poller                                         companionPoller
+	syncEpoch                                      uint64
+	syncTimer, pollBusy, trustedDisplay, suspended bool
+	demoAppearance                                 appearance
+	syncNotice, lastTrayText                       string
 }
 
 var current *shell
@@ -251,6 +263,11 @@ func run() error {
 		case 0:
 			return nil
 		default:
+			if s.loginDialog != nil && s.loginDialog.hwnd != 0 {
+				if handled, _, _ := isDialogMessage.Call(s.loginDialog.hwnd, uintptr(unsafe.Pointer(&m))); handled != 0 {
+					continue
+				}
+			}
 			translateMessage.Call(uintptr(unsafe.Pointer(&m)))
 			dispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
 		}
@@ -326,7 +343,7 @@ func systemAllowsAnimation() bool {
 	return ok == 0 || enabled != 0
 }
 func (s *shell) startAnimation() {
-	if s.hidden || s.reduced || s.animating || s.rig == nil || s.hwnd == 0 {
+	if s.hidden || s.suspended || s.reduced || s.animating || s.rig == nil || s.hwnd == 0 {
 		return
 	}
 	s.motion = newMotion(s.a.pose, time.Now().UnixNano())
@@ -373,7 +390,8 @@ func (s *shell) tick() {
 
 func (s *shell) trayData() notifyData {
 	d := notifyData{size: uint32(unsafe.Sizeof(notifyData{})), hwnd: s.hwnd, id: 1, flags: 7, callback: wmTray, icon: s.icon}
-	copy(d.tip[:], syscall.StringToUTF16("喵时 · 离线演示（右键菜单）"))
+	line1, line2 := s.displayLines()
+	copy(d.tip[:], syscall.StringToUTF16(line1+" · "+line2))
 	return d
 }
 
@@ -384,6 +402,7 @@ func (s *shell) addTray() bool {
 		ok, _, _ = notifyIcon.Call(1, uintptr(unsafe.Pointer(&d)))
 	} // already present after DPI notification
 	s.tray = ok != 0
+	s.lastTrayText = ""
 	return s.tray
 }
 func (s *shell) removeTray() {
@@ -430,6 +449,19 @@ func (s *shell) setHidden(v bool) {
 		return
 	}
 	s.hidden = v
+	if s.connection != nil {
+		s.poller.setVisible(!v && !s.suspended)
+		if v {
+			s.stopSync()
+			s.syncEpoch++
+			s.trustedDisplay = false
+			s.syncNotice = "隐藏时暂停同步"
+			s.changeSyncedAppearance(s.demoAppearance)
+		} else {
+			s.syncNotice = "等待新鲜同步"
+			s.startSync()
+		}
+	}
 	if v {
 		s.stopAnimation()
 		showWindow.Call(s.hwnd, 0)
@@ -437,21 +469,33 @@ func (s *shell) setHidden(v bool) {
 		s.reset()
 		showWindow.Call(s.hwnd, 4)
 		s.startAnimation()
+		s.syncTick()
 	}
+	s.refreshTrayText()
 }
-func (s *shell) changeAppearance(next appearance) {
+func (s *shell) tryAppearance(next appearance) error {
 	rig, err := loadAliveRig(s.dir, next)
 	if err == nil {
 		err = s.draw(rig.base)
 	}
 	if err != nil {
-		messageBox.Call(s.hwnd, uintptr(unsafe.Pointer(wide("猫咪素材不可用，已保留当前形象。"))), uintptr(unsafe.Pointer(wide("喵时 · 离线演示"))), 0x30)
-		return
+		return err
 	}
 	s.stopAnimation()
 	s.a = next
 	s.rig = rig
 	s.startAnimation()
+	return nil
+}
+func (s *shell) changeAppearance(next appearance) {
+	if s.connection != nil {
+		return
+	}
+	if err := s.tryAppearance(next); err != nil {
+		messageBox.Call(s.hwnd, uintptr(unsafe.Pointer(wide("猫咪素材不可用，已保留当前形象。"))), uintptr(unsafe.Pointer(wide("喵时 · 离线演示"))), 0x30)
+		return
+	}
+	s.demoAppearance = next
 }
 func (s *shell) menu() {
 	menu, _, _ := createPopupMenu.Call()
@@ -468,7 +512,14 @@ func (s *shell) menu() {
 		}
 		return 0
 	}
-	add(0, "喵时 · 离线演示（未连接账号）", mfGrayed)
+	line1, line2 := s.displayLines()
+	add(0, line1, mfGrayed)
+	add(0, line2, mfGrayed)
+	if s.connection == nil {
+		add(idConnect, "连接手机账号…", 0)
+	} else {
+		add(idDisconnect, "退出同步账号", 0)
+	}
 	add(0, "", mfSeparator)
 	add(idTop, "保持置顶", checked(s.top))
 	add(idPass, "点击穿透（托盘可取消）", checked(s.pass))
@@ -476,9 +527,13 @@ func (s *shell) menu() {
 	add(idReset, "回到屏幕右下角", 0)
 	add(0, "", mfSeparator)
 	add(idReduced, "暂停动画（减少动态）", checked(s.reduced))
-	add(idStudy, "专注姿势（仅演示）", checked(s.a.pose == study))
+	manual := uintptr(0)
+	if s.connection != nil {
+		manual = mfGrayed
+	}
+	add(idStudy, "专注姿势（仅演示）", checked(s.a.pose == study)|manual)
 	for i, b := range breeds {
-		add(uintptr(idBreed+i), b.label, checked(s.a.breed == i))
+		add(uintptr(idBreed+i), b.label, checked(s.a.breed == i)|manual)
 	}
 	add(0, "", mfSeparator)
 	add(idQuit, "退出桌宠", 0)
@@ -492,6 +547,10 @@ func (s *shell) menu() {
 	id, _, _ := trackPopupMenu.Call(menu, 0x0100|0x0002|0x0080, coord(p.x), coord(p.y), 0, s.hwnd, 0)
 	postMessage.Call(s.hwnd, 0, 0, 0)
 	switch id {
+	case idConnect:
+		s.showLogin()
+	case idDisconnect:
+		s.disconnectCompanion()
 	case idTop:
 		s.setTop(!s.top)
 	case idPass:
@@ -600,8 +659,42 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case wmTimer:
 		if wParam == 1 {
 			s.tick()
+		} else if wParam == 2 {
+			s.syncTick()
 		}
 		return 0
+	case wmAuthResult:
+		s.acceptAuthResult()
+		return 0
+	case wmPollResult:
+		s.acceptPollResult()
+		return 0
+	case wmLogoutResult:
+		if uint64(wParam) == s.syncEpoch && s.connection == nil {
+			if lParam == 0 {
+				s.syncNotice = "已退出安全账号"
+			} else {
+				s.syncNotice = "本机已清除；远端退出未确认"
+			}
+			s.refreshTrayText()
+		}
+		return 0
+	case wmTimeChange:
+		s.invalidateSyncForEnvironment("系统时间变化，等待新鲜同步")
+		return 0
+	case wmPowerBroadcast:
+		switch wParam {
+		case 4: // PBT_APMSUSPEND
+			s.suspended = true
+			s.stopAnimation()
+			s.stopSync()
+			s.invalidateSyncForEnvironment("设备休眠，暂停同步")
+		case 7, 18: // PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC
+			s.suspended = false
+			s.invalidateSyncForEnvironment("设备恢复，等待新鲜同步")
+			s.startAnimation()
+		}
+		return 1
 	case wmSettingChange:
 		if !systemAllowsAnimation() {
 			s.setReduced(true)
@@ -620,6 +713,14 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		destroyWindow.Call(hwnd)
 		return 0
 	case wmDestroy:
+		if s.loginDialog != nil {
+			destroyWindow.Call(s.loginDialog.hwnd)
+		}
+		s.poller.disconnect()
+		s.stopSync()
+		// Process exit discards all in-memory session material. Explicit
+		// account sign-out (menu) can additionally revoke the server session.
+		s.connection = nil
 		s.stopAnimation()
 		s.freeSurface()
 		s.removeTray()
