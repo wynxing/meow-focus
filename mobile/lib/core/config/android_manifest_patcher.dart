@@ -11,6 +11,13 @@ String patchAndroidManifestXml(String xml) {
       '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application',
     );
   }
+  // Granted by Android only after the user explicitly enables this option.
+  if (!out.contains('android.permission.POST_NOTIFICATIONS')) {
+    out = out.replaceFirst(
+      '<application',
+      '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application',
+    );
+  }
   if (!out.contains('android:name="androidx.core.content.FileProvider"')) {
     out = out.replaceFirst('</application>', r'''    <provider
             android:name="androidx.core.content.FileProvider"
@@ -21,6 +28,20 @@ String patchAndroidManifestXml(String xml) {
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_paths" />
         </provider>
+    </application>''');
+  }
+  if (!out.contains('android:name=".MeowWidgetProvider"')) {
+    out = out.replaceFirst('</application>', r'''    <receiver
+            android:name=".MeowWidgetProvider"
+            android:label="@string/meow_widget_name"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/meow_widget_info" />
+        </receiver>
     </application>''');
   }
   if (!out.contains('android:usesCleartextTraffic')) {

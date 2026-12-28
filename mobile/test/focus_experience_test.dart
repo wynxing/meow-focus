@@ -17,7 +17,8 @@ import 'support/ui_test_harness.dart';
 class _PendingWeekClient extends ApiClient {
   final response = Completer<Map<String, dynamic>>();
   @override
-  Future<Map<String, dynamic>> fetchFocusWeek() => response.future;
+  Future<Map<String, dynamic>> fetchFocusWeek({String timezone = "UTC"}) =>
+      response.future;
 }
 
 class _StartOnlyClient extends ApiClient {
@@ -42,8 +43,11 @@ class _StartOnlyClient extends ApiClient {
 }
 
 class _AccountController extends AppController {
-  _AccountController(ApiClient client, {bool online = true})
-    : super(apiClient: client, storage: InMemorySessionStorage()) {
+  _AccountController(
+    ApiClient client, {
+    bool online = true,
+    super.reportTimezone,
+  }) : super(apiClient: client, storage: InMemorySessionStorage()) {
     state = state.copyWith(isOnline: online);
     client.currentUserId = state.self.userId;
     client.authToken = 'test-account-token';
@@ -150,6 +154,36 @@ void main() {
       expect(count, 1);
     },
   );
+
+  test('online device timezone is requested; old backend UTC buckets remain honest', () async {
+    final client = ApiClient();
+    final controller = _AccountController(
+      client,
+      reportTimezone: () async => 'Asia/Shanghai',
+    );
+    addTearDown(controller.dispose);
+    var oldBackend = false;
+    client.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          expect(request.queryParameters['timezone'], 'Asia/Shanghai');
+          final body = FocusWeek.empty(DateTime.utc(2026, 12, 26)).toJson();
+          if (!oldBackend) body['timezone'] = 'Asia/Shanghai';
+          handler.resolve(
+            Response(requestOptions: request, statusCode: 200, data: body),
+          );
+        },
+      ),
+    );
+    final local = await controller.fetchPersonalFocusWeek();
+    expect(local.timezone, 'Asia/Shanghai');
+    expect(local.usedUtcFallback, isFalse);
+    oldBackend = true;
+    final utc = await controller.fetchPersonalFocusWeek();
+    expect(utc.timezone, 'UTC');
+    expect(utc.usedUtcFallback, isTrue);
+    expect(utc.days.last.date, '2026-12-26');
+  });
 
   test('late report response from prior account is rejected', () async {
     final api = _PendingWeekClient();

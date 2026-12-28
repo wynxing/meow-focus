@@ -363,6 +363,44 @@ func TestWeeklyFocusAuthAndOwnHistory(t *testing.T) {
 	if len(week.Days) != 7 || minutes != 25 || sessions != 1 || coins != 25 {
 		t.Fatalf("weekly report includes incorrect or another user's data: %+v", week)
 	}
+	if week.Timezone != "UTC" {
+		t.Fatalf("old client default changed: %s", week.Timezone)
+	}
+	for _, query := range []string{"?timezone=Asia%2FShanghai", "?timezone=America%2FNew_York", "?timezone=Local", "?timezone=..%2Fzoneinfo", "?timezone=UTC&timezone=UTC", "?timezone=NoSuch%2FZone"} {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/focus/weekly"+query, nil)
+		req.Header.Set("Authorization", "Bearer "+own)
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if query == "?timezone=Asia%2FShanghai" || query == "?timezone=America%2FNew_York" {
+			var local domain.FocusWeek
+			if response.StatusCode != 200 {
+				t.Fatalf("valid zone %s: %d", query, response.StatusCode)
+			}
+			if err := json.NewDecoder(response.Body).Decode(&local); err != nil {
+				t.Fatal(err)
+			}
+			zone, err := time.LoadLocation(req.URL.Query().Get("timezone"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if local.Timezone != zone.String() || local.Days[6].Date != now.In(zone).Format("2006-01-02") {
+				t.Fatalf("wrong zone report %+v", local)
+			}
+			count := 0
+			for _, day := range local.Days {
+				count += day.Sessions
+			}
+			if count != 1 {
+				t.Fatalf("personal isolation %+v", local)
+			}
+		} else if response.StatusCode != 400 {
+			t.Fatalf("invalid query %s: %d", query, response.StatusCode)
+		}
+		response.Body.Close()
+	}
+
 }
 
 func mustPost[T any](t *testing.T, url, token string, body any) T {

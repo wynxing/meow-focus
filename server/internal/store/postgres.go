@@ -289,6 +289,12 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 		}
 		expired := cp.Status == "cooling" && cp.UnbindEffectiveAt != nil && !now.Before(*cp.UnbindEffectiveAt)
 		if immediate || expired || (cp.Status == "cooling" && cp.UnbindRequestedBy != nil && *cp.UnbindRequestedBy != userID) {
+			if err := pauseSharedGoalTx(ctx, tx, cp.ID); err != nil {
+				return err
+			}
+			if err := disableQuietNotesTx(ctx, tx, cp.ID); err != nil {
+				return err
+			}
 			row := tx.QueryRowContext(ctx, `
 				UPDATE couples SET status = 'archived'
 				WHERE id = $1
@@ -300,6 +306,12 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 		}
 		if cp.Status == "cooling" {
 			return nil
+		}
+		if err := pauseSharedGoalTx(ctx, tx, cp.ID); err != nil {
+			return err
+		}
+		if err := disableQuietNotesTx(ctx, tx, cp.ID); err != nil {
+			return err
 		}
 		effectiveAt := now.Add(domain.UnbindCooldown)
 		row := tx.QueryRowContext(ctx, `
@@ -483,17 +495,27 @@ func (p *PostgresStore) GetCatByUser(userID int64) (domain.Cat, error) {
 }
 
 func (p *PostgresStore) FeedCat(userID int64, itemID, note string) (FeedResult, error) {
+	ctx := context.Background()
+	var res FeedResult
+	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		res, err = p.feedCatTx(ctx, tx, userID, itemID, note)
+		return err
+	})
+	return res, err
+}
+
+func (p *PostgresStore) feedCatTx(ctx context.Context, tx *sql.Tx, userID int64, itemID, note string) (FeedResult, error) {
 	note = strings.TrimSpace(note)
 	if utf8.RuneCountInString(note) > 20 {
 		note = string([]rune(note)[:20])
 	}
 
-	ctx := context.Background()
 	now := time.Now().UTC()
 	var res FeedResult
 	var fullCat *domain.Cat
 
-	err := p.withTx(ctx, func(tx *sql.Tx) error {
+	err := func() error {
 		cp, cat, err := p.activeCoupleAndCatTx(ctx, tx, userID, true)
 		if err != nil {
 			return err
@@ -528,11 +550,14 @@ func (p *PostgresStore) FeedCat(userID int64, itemID, note string) (FeedResult, 
 		err = tx.QueryRowContext(ctx, `
 			SELECT quantity FROM couple_inventory
 			WHERE couple_id = $1 AND item_id = $2 FOR UPDATE`, cp.ID, itemID).Scan(&qty)
-		if errors.Is(err, sql.ErrNoRows) || qty <= 0 {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrInsufficientItem
 		}
 		if err != nil {
 			return err
+		}
+		if qty <= 0 {
+			return ErrInsufficientItem
 		}
 
 		if domain.ApplyNaturalDecay(&cat, now) {
@@ -594,7 +619,7 @@ func (p *PostgresStore) FeedCat(userID int64, itemID, note string) (FeedResult, 
 			Message:   "投喂成功",
 		}
 		return nil
-	})
+	}()
 	if errors.Is(err, ErrCatAlreadyFull) && fullCat != nil {
 		return FeedResult{
 			Cat:      *fullCat,
@@ -696,8 +721,20 @@ func (p *PostgresStore) ToggleVacation(userID int64, enable bool) (domain.Cat, e
 }
 
 func (p *PostgresStore) StartFocus(userID int64, tag, mode string, targetMinutes int) (domain.FocusSession, error) {
+	sess, _, err := p.startFocus(userID, tag, mode, targetMinutes, "")
+	return sess, err
+}
+
+func (p *PostgresStore) StartFocusRecoverable(userID int64, tag, mode string, targetMinutes int, requestID string) (domain.FocusSession, bool, error) {
+	if !validFocusRequestID(requestID) {
+		return domain.FocusSession{}, false, ErrInvalidInput
+	}
+	return p.startFocus(userID, tag, mode, targetMinutes, requestID)
+}
+
+func (p *PostgresStore) startFocus(userID int64, tag, mode string, targetMinutes int, requestID string) (domain.FocusSession, bool, error) {
 	if targetMinutes < 10 || targetMinutes > domain.MaxFocusMinutesOnce {
-		return domain.FocusSession{}, fmt.Errorf("%w: target minutes must be between 10 and 120", ErrInvalidInput)
+		return domain.FocusSession{}, false, fmt.Errorf("%w: target minutes must be between 10 and 120", ErrInvalidInput)
 	}
 	if mode != "countdown" && mode != "stopwatch" {
 		mode = "countdown"
@@ -709,14 +746,37 @@ func (p *PostgresStore) StartFocus(userID int64, tag, mode string, targetMinutes
 	ctx := context.Background()
 	now := time.Now().UTC()
 	var sess domain.FocusSession
+	created := false
 
 	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		// Serialize starts for the same account (including legacy clients).
+		// Do not lock users before focus_sessions: finish locks session, cat, user.
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, -userID); err != nil {
+			return err
+		}
+		now = time.Now().UTC()
 		var userExists bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&userExists); err != nil {
 			return err
 		}
 		if !userExists {
 			return ErrNotFound
+		}
+		if requestID != "" {
+			row := tx.QueryRowContext(ctx, `SELECT id, user_id, couple_id, tag, mode, target_minutes, actual_minutes, is_dual_sync,
+                coins_earned, satiety_drain, status, started_at, ended_at
+                FROM focus_sessions WHERE user_id = $1 AND client_request_id = $2`, userID, requestID)
+			existing, err := scanFocusSession(row)
+			if err == nil {
+				if !sameFocusRequest(existing, tag, mode, targetMinutes) {
+					return ErrInvalidInput
+				}
+				sess = existing
+				return nil
+			}
+			if !errors.Is(err, ErrNotFound) {
+				return err
+			}
 		}
 		var cid sql.NullInt64
 		err := tx.QueryRowContext(ctx, `
@@ -732,23 +792,49 @@ func (p *PostgresStore) StartFocus(userID int64, tag, mode string, targetMinutes
 			couplePtr = &v
 		}
 
-		if _, err := tx.ExecContext(ctx, `
+		if requestID != "" {
+			var running bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM focus_sessions WHERE user_id = $1 AND status = 'running')`, userID).Scan(&running); err != nil {
+				return err
+			}
+			if running {
+				return ErrFocusRunning
+			}
+		} else if _, err := tx.ExecContext(ctx, `
 			UPDATE focus_sessions SET status = 'aborted', ended_at = $1
 			WHERE user_id = $2 AND status = 'running'`, now, userID); err != nil {
 			return err
 		}
 
 		row := tx.QueryRowContext(ctx, `
-			INSERT INTO focus_sessions (user_id, couple_id, tag, mode, target_minutes, status, started_at)
-			VALUES ($1, $2, $3, $4, $5, 'running', $6)
+			INSERT INTO focus_sessions (user_id, couple_id, tag, mode, target_minutes, status, started_at, client_request_id)
+			VALUES ($1, $2, $3, $4, $5, 'running', $6, NULLIF($7, ''))
 			RETURNING id, user_id, couple_id, tag, mode, target_minutes, actual_minutes, is_dual_sync,
 			          coins_earned, satiety_drain, status, started_at, ended_at`,
-			userID, couplePtr, tag, mode, targetMinutes, now,
+			userID, couplePtr, tag, mode, targetMinutes, now, requestID,
 		)
 		sess, err = scanFocusSession(row)
+		created = err == nil
 		return err
 	})
-	return sess, err
+	return sess, created && err == nil, err
+}
+
+func (p *PostgresStore) GetFocusSession(userID, sessionID int64) (domain.FocusSession, error) {
+	row := p.db.QueryRowContext(context.Background(), `SELECT id, user_id, couple_id, tag, mode, target_minutes, actual_minutes, is_dual_sync,
+        coins_earned, satiety_drain, status, started_at, ended_at
+        FROM focus_sessions WHERE id = $1 AND user_id = $2`, sessionID, userID)
+	return scanFocusSession(row)
+}
+
+func (p *PostgresStore) GetFocusByRequest(userID int64, requestID string) (domain.FocusSession, error) {
+	if !validFocusRequestID(requestID) {
+		return domain.FocusSession{}, ErrInvalidInput
+	}
+	row := p.db.QueryRowContext(context.Background(), `SELECT id, user_id, couple_id, tag, mode, target_minutes, actual_minutes, is_dual_sync,
+        coins_earned, satiety_drain, status, started_at, ended_at
+        FROM focus_sessions WHERE user_id = $1 AND client_request_id = $2`, userID, requestID)
+	return scanFocusSession(row)
 }
 
 func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (domain.FocusSession, domain.User, *domain.Cat, error) {
@@ -774,6 +860,13 @@ func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (dom
 			return fmt.Errorf("%w: session already finalized", ErrInvalidInput)
 		}
 
+		var recoverable bool
+		if err := tx.QueryRowContext(ctx, `SELECT client_request_id IS NOT NULL FROM focus_sessions WHERE id=$1`, sessionID).Scan(&recoverable); err != nil {
+			return err
+		}
+		if recoverable && sess.Mode == "countdown" && now.Before(sess.StartedAt.Add(time.Duration(sess.TargetMinutes)*time.Minute)) {
+			return ErrFocusNotDue
+		}
 		actualMinutes := domain.EffectiveFocusMinutes(sess, now)
 
 		isDualSync, err := p.hasDualSyncOverlapTx(ctx, tx, sess, now)
@@ -943,15 +1036,26 @@ func (p *PostgresStore) ListInventory(userID int64) ([]domain.InventoryItem, err
 }
 
 func (p *PostgresStore) BuyShopItem(userID int64, itemID string, quantity int) (domain.User, domain.InventoryItem, error) {
+	ctx := context.Background()
+	var u domain.User
+	var inv domain.InventoryItem
+	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		u, inv, err = p.buyShopItemTx(ctx, tx, userID, itemID, quantity)
+		return err
+	})
+	return u, inv, err
+}
+
+func (p *PostgresStore) buyShopItemTx(ctx context.Context, tx *sql.Tx, userID int64, itemID string, quantity int) (domain.User, domain.InventoryItem, error) {
 	if quantity <= 0 {
 		quantity = 1
 	}
-	ctx := context.Background()
 	now := time.Now().UTC()
 	var u domain.User
 	var inv domain.InventoryItem
 
-	err := p.withTx(ctx, func(tx *sql.Tx) error {
+	err := func() error {
 		cp, _, err := p.activeCoupleAndCatTx(ctx, tx, userID, false)
 		if err != nil {
 			return err
@@ -1022,7 +1126,7 @@ func (p *PostgresStore) BuyShopItem(userID int64, itemID string, quantity int) (
 			inv.PurchasedBy = &v
 		}
 		return nil
-	})
+	}()
 	return u, inv, err
 }
 

@@ -1,5 +1,6 @@
 package com.wynxing.meow_focus
 
+import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -14,6 +15,76 @@ import java.io.File
 import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
+    private var widgetChannel: MethodChannel? = null
+    private var pendingWidgetRoute: String? = null
+    private var notificationChannel: MethodChannel? = null
+    private var pendingNotificationPermission: MethodChannel.Result? = null
+    private var pendingCompanionPermission = false
+    // Conservative: no notification until an actual Activity onStop.
+    private var notificationActivityVisible = true
+
+    override fun onStart() {
+        super.onStart()
+        notificationActivityVisible = true
+    }
+
+    override fun onStop() {
+        notificationActivityVisible = false
+        super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == QuietFocusNotifications.PERMISSION_REQUEST) {
+            val waiting = pendingNotificationPermission
+            pendingNotificationPermission = null
+            waiting?.success(QuietFocusNotifications.available(this, pendingCompanionPermission))
+            pendingCompanionPermission = false
+        }
+    }
+
+    private fun requestNotificationPermission(companion: Boolean, result: MethodChannel.Result) {
+        // The Dart settings switch is the only caller; never request
+        // on startup, timer completion, reconnect or widget update.
+        if (QuietFocusNotifications.available(this, companion)) result.success(true)
+        else if (Build.VERSION.SDK_INT >= 33 &&
+            notificationActivityVisible &&
+            !QuietFocusNotifications.runtimeGranted(this) &&
+            pendingNotificationPermission == null) {
+            pendingCompanionPermission = companion
+            pendingNotificationPermission = result
+            try {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    QuietFocusNotifications.PERMISSION_REQUEST)
+            } catch (_: Exception) {
+                pendingNotificationPermission = null
+                result.success(false)
+            }
+        } else result.success(false)
+    }
+
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        MeowWidgetProvider.destination(intent)?.let {
+            pendingWidgetRoute = it
+            widgetChannel?.invokeMethod("routeAvailable", null)
+        }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        widgetChannel?.setMethodCallHandler(null)
+        widgetChannel = null
+        notificationChannel?.setMethodCallHandler(null)
+        notificationChannel = null
+        pendingNotificationPermission?.success(false)
+        pendingNotificationPermission = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     private fun updateFile() = File(File(cacheDir, "meow-update"), "update.apk")
 
     @Suppress("DEPRECATION")
@@ -69,6 +140,69 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        AccountVault(applicationContext).register(flutterEngine.dartExecutor.binaryMessenger)
+        // Clear the preceding process's observation before Dart can restore
+        // credentials/relationships. Dart publishes only fresh evidence.
+        try { MeowWidgetProvider.clearAndRender(applicationContext) } catch (_: Exception) {}
+        MeowWidgetProvider.destination(intent)?.let { pendingWidgetRoute = it }
+        widgetChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/widget")
+        widgetChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "replaceSnapshot" -> try {
+                    if (MeowWidgetProvider.replace(applicationContext, call.arguments)) {
+                        result.success(null)
+                    } else result.error("WIDGET_STATE", "Cannot replace widget snapshot", null)
+                } catch (_: Exception) {
+                    try { MeowWidgetProvider.clearAndRender(applicationContext) } catch (_: Exception) {}
+                    result.error("WIDGET_STATE", "Cannot replace widget snapshot", null)
+                }
+                "hasWidgets" -> try {
+                    result.success(MeowWidgetProvider.ids(applicationContext).isNotEmpty())
+                } catch (_: Exception) { result.success(false) }
+                "consumeLaunchRoute" -> {
+                    val route = pendingWidgetRoute
+                    pendingWidgetRoute = null
+                    result.success(route)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        try { QuietFocusNotifications.cancel(applicationContext) } catch (_: Exception) {}
+        notificationChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/notifications")
+        notificationChannel?.setMethodCallHandler { call, result ->
+            // No payload is accepted, only fixed enumerated methods.
+            if (call.arguments != null) {
+                result.error("NOTIFICATION", "Unexpected notification payload", null)
+            } else when (call.method) {
+                "permissionAvailable" -> result.success(QuietFocusNotifications.available(this))
+                "companionPermissionAvailable" -> result.success(QuietFocusNotifications.available(this, true))
+                "requestPermission" -> requestNotificationPermission(false, result)
+                "requestCompanionPermission" -> requestNotificationPermission(true, result)
+                "showCompanionNudge" -> result.success(
+                    QuietFocusNotifications.show(applicationContext, notificationActivityVisible, true))
+                "cancelFocus" -> {
+                    QuietFocusNotifications.cancel(applicationContext, false)
+                    result.success(null)
+                }
+                "cancelCompanion" -> {
+                    QuietFocusNotifications.cancel(applicationContext, true)
+                    result.success(null)
+                }
+                "showFocusCompletion" -> result.success(
+                    QuietFocusNotifications.show(applicationContext, notificationActivityVisible))
+                "cancelManaged" -> {
+                    QuietFocusNotifications.cancel(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/device")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "timezone") result.success(java.util.TimeZone.getDefault().id)
+                else result.notImplemented()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/update")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

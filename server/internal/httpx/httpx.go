@@ -32,7 +32,7 @@ func WriteError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, store.ErrForbidden):
 		status = http.StatusForbidden
-	case errors.Is(err, store.ErrAlreadyPaired), errors.Is(err, store.ErrCatAlreadyFull), errors.Is(err, store.ErrNudgeCooldown), errors.Is(err, store.ErrNotCooling), errors.Is(err, store.ErrAlreadyOwned):
+	case errors.Is(err, store.ErrFocusNotDue), errors.Is(err, store.ErrFocusRunning), errors.Is(err, store.ErrAlreadyPaired), errors.Is(err, store.ErrCatAlreadyFull), errors.Is(err, store.ErrNudgeCooldown), errors.Is(err, store.ErrNotCooling), errors.Is(err, store.ErrAlreadyOwned):
 		status = http.StatusConflict
 	case errors.Is(err, store.ErrNotPaired), errors.Is(err, store.ErrInsufficientCoins), errors.Is(err, store.ErrInsufficientItem):
 		status = http.StatusUnprocessableEntity
@@ -62,9 +62,8 @@ func WithAuthContext(jwtSecret string, next http.Handler) http.Handler {
 }
 
 func extractBearerOrQueryToken(r *http.Request) string {
-	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
-	if len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
-		return strings.TrimSpace(authHeader[7:])
+	if token := BearerToken(r); token != "" {
+		return token
 	}
 	if r.URL.Path == "/api/v1/realtime/stream" {
 		return strings.TrimSpace(r.URL.Query().Get("token"))
@@ -77,4 +76,20 @@ func RequireUserID(r *http.Request) (int64, error) {
 		return uid, nil
 	}
 	return 0, store.ErrUnauthorized
+}
+
+// BearerToken reads only the Authorization header; secure account mode never
+// accepts query credentials, forwarded identity headers, or legacy tokens.
+func BearerToken(r *http.Request) string {
+	if len(r.Header.Values("Authorization")) != 1 {
+		return ""
+	}
+	h := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return ""
+}
+func WithVerifiedUser(r *http.Request, uid int64) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), userIDContextKey, uid))
 }

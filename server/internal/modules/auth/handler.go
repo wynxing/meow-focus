@@ -35,6 +35,10 @@ func RegisterRoutes(mux *http.ServeMux, st store.Store, jwtSecret string) {
 		})
 	})
 
+	RegisterMe(mux, st)
+}
+
+func RegisterMe(mux *http.ServeMux, st store.Store) {
 	mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		userID, err := httpx.RequireUserID(r)
 		if err != nil {

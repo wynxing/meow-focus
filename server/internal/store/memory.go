@@ -11,23 +11,33 @@ import (
 )
 
 type MemoryStore struct {
-	mu             sync.RWMutex
-	nextUserID     int64
-	nextCoupleID   int64
-	nextCatID      int64
-	nextFocusID    int64
-	nextFeedLogID  int64
-	users          map[int64]*domain.User
-	couples        map[int64]*domain.Couple
-	userCouple     map[int64]int64
-	inviteIndex    map[string]int64
-	cats           map[int64]*domain.Cat
-	focusSessions  map[int64]*domain.FocusSession
-	shopCatalog    []domain.ShopItem
-	shopIndex      map[string]domain.ShopItem
-	inventory      map[int64]map[string]*domain.InventoryItem
-	feedingLogs    map[int64][]domain.FeedingLog
-	dualSyncCounts map[int64]int
+	mu                 sync.RWMutex
+	accountCredentials map[int64]AccountCredential
+	accountClaims      map[string]AccountClaim
+	accountSessions    map[string]AccountSession
+	nextUserID         int64
+	nextCoupleID       int64
+	nextCatID          int64
+	nextFocusID        int64
+	nextFeedLogID      int64
+	users              map[int64]*domain.User
+	couples            map[int64]*domain.Couple
+	userCouple         map[int64]int64
+	inviteIndex        map[string]int64
+	cats               map[int64]*domain.Cat
+	focusSessions      map[int64]*domain.FocusSession
+	focusRequests      map[focusRequestKey]int64
+	actionReceipts     map[focusRequestKey]actionRecord
+	noteBoards         map[int64]quietNoteBoard
+	notes              map[quietNoteKey]quietNoteRecord
+	noteReceipts       map[focusRequestKey]quietNoteReceiptRecord
+	sharedGoals        map[int64]SharedGoalView
+	goalReceipts       map[focusRequestKey]goalReceiptRecord
+	shopCatalog        []domain.ShopItem
+	shopIndex          map[string]domain.ShopItem
+	inventory          map[int64]map[string]*domain.InventoryItem
+	feedingLogs        map[int64][]domain.FeedingLog
+	dualSyncCounts     map[int64]int
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -47,22 +57,32 @@ func NewMemoryStore() *MemoryStore {
 	}
 
 	return &MemoryStore{
-		nextUserID:     1,
-		nextCoupleID:   1,
-		nextCatID:      1,
-		nextFocusID:    1,
-		nextFeedLogID:  1,
-		users:          make(map[int64]*domain.User),
-		couples:        make(map[int64]*domain.Couple),
-		userCouple:     make(map[int64]int64),
-		inviteIndex:    make(map[string]int64),
-		cats:           make(map[int64]*domain.Cat),
-		focusSessions:  make(map[int64]*domain.FocusSession),
-		shopCatalog:    catalog,
-		shopIndex:      idx,
-		inventory:      make(map[int64]map[string]*domain.InventoryItem),
-		feedingLogs:    make(map[int64][]domain.FeedingLog),
-		dualSyncCounts: make(map[int64]int),
+		nextUserID:         1,
+		accountCredentials: make(map[int64]AccountCredential),
+		accountClaims:      make(map[string]AccountClaim),
+		accountSessions:    make(map[string]AccountSession),
+		nextCoupleID:       1,
+		nextCatID:          1,
+		nextFocusID:        1,
+		nextFeedLogID:      1,
+		users:              make(map[int64]*domain.User),
+		couples:            make(map[int64]*domain.Couple),
+		userCouple:         make(map[int64]int64),
+		inviteIndex:        make(map[string]int64),
+		cats:               make(map[int64]*domain.Cat),
+		focusSessions:      make(map[int64]*domain.FocusSession),
+		focusRequests:      make(map[focusRequestKey]int64),
+		actionReceipts:     make(map[focusRequestKey]actionRecord),
+		noteBoards:         make(map[int64]quietNoteBoard),
+		notes:              make(map[quietNoteKey]quietNoteRecord),
+		noteReceipts:       make(map[focusRequestKey]quietNoteReceiptRecord),
+		sharedGoals:        make(map[int64]SharedGoalView),
+		goalReceipts:       make(map[focusRequestKey]goalReceiptRecord),
+		shopCatalog:        catalog,
+		shopIndex:          idx,
+		inventory:          make(map[int64]map[string]*domain.InventoryItem),
+		feedingLogs:        make(map[int64][]domain.FeedingLog),
+		dualSyncCounts:     make(map[int64]int),
 	}
 }
 
@@ -235,6 +255,8 @@ func (m *MemoryStore) RequestUnbind(userID int64, immediate bool) (domain.Couple
 	}
 
 	effectiveAt := now.Add(domain.UnbindCooldown)
+	m.pauseSharedGoalLocked(cp.ID)
+	m.disableQuietNotesLocked(cp.ID)
 	cp.Status = "cooling"
 	cp.UnbindRequestedBy = &userID
 	cp.UnbindEffectiveAt = &effectiveAt
@@ -344,14 +366,17 @@ func (m *MemoryStore) GetCatByUser(userID int64) (domain.Cat, error) {
 }
 
 func (m *MemoryStore) FeedCat(userID int64, itemID, note string) (FeedResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.feedCatLocked(userID, itemID, note)
+}
+
+func (m *MemoryStore) feedCatLocked(userID int64, itemID, note string) (FeedResult, error) {
 	note = strings.TrimSpace(note)
 	if utf8.RuneCountInString(note) > 20 {
 		runes := []rune(note)
 		note = string(runes[:20])
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	cp, cat, err := m.activeCoupleLocked(userID)
 	if err != nil {
@@ -479,8 +504,20 @@ func (m *MemoryStore) ToggleVacation(userID int64, enable bool) (domain.Cat, err
 }
 
 func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes int) (domain.FocusSession, error) {
+	sess, _, err := m.startFocus(userID, tag, mode, targetMinutes, "")
+	return sess, err
+}
+
+func (m *MemoryStore) StartFocusRecoverable(userID int64, tag, mode string, targetMinutes int, requestID string) (domain.FocusSession, bool, error) {
+	if !validFocusRequestID(requestID) {
+		return domain.FocusSession{}, false, ErrInvalidInput
+	}
+	return m.startFocus(userID, tag, mode, targetMinutes, requestID)
+}
+
+func (m *MemoryStore) startFocus(userID int64, tag, mode string, targetMinutes int, requestID string) (domain.FocusSession, bool, error) {
 	if targetMinutes < 10 || targetMinutes > domain.MaxFocusMinutesOnce {
-		return domain.FocusSession{}, fmt.Errorf("%w: target minutes must be between 10 and 120", ErrInvalidInput)
+		return domain.FocusSession{}, false, fmt.Errorf("%w: target minutes must be between 10 and 120", ErrInvalidInput)
 	}
 	if mode != "countdown" && mode != "stopwatch" {
 		mode = "countdown"
@@ -493,9 +530,19 @@ func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes i
 	defer m.mu.Unlock()
 
 	if _, ok := m.users[userID]; !ok {
-		return domain.FocusSession{}, ErrNotFound
+		return domain.FocusSession{}, false, ErrNotFound
 	}
 
+	key := focusRequestKey{userID, requestID}
+	if requestID != "" {
+		if id, ok := m.focusRequests[key]; ok {
+			sess := *m.focusSessions[id]
+			if !sameFocusRequest(sess, tag, mode, targetMinutes) {
+				return domain.FocusSession{}, false, ErrInvalidInput
+			}
+			return sess, false, nil
+		}
+	}
 	var couplePtr *int64
 	if cid, ok := m.userCouple[userID]; ok {
 		if cp := m.couples[cid]; cp != nil && cp.Status != "archived" {
@@ -506,12 +553,16 @@ func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes i
 	now := time.Now().UTC()
 	for _, prev := range m.focusSessions {
 		if prev.UserID == userID && prev.Status == "running" {
+			if requestID != "" {
+				return domain.FocusSession{}, false, ErrFocusRunning
+			}
 			prev.Status = "aborted"
 			prev.EndedAt = &now
 		}
 	}
 
 	sess := &domain.FocusSession{
+		Recoverable:   requestID != "",
 		ID:            m.nextFocusID,
 		UserID:        userID,
 		CoupleID:      couplePtr,
@@ -523,7 +574,33 @@ func (m *MemoryStore) StartFocus(userID int64, tag, mode string, targetMinutes i
 	}
 	m.nextFocusID++
 	m.focusSessions[sess.ID] = sess
+	if requestID != "" {
+		m.focusRequests[key] = sess.ID
+	}
+	return *sess, true, nil
+}
+
+func (m *MemoryStore) GetFocusSession(userID, sessionID int64) (domain.FocusSession, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	sess, ok := m.focusSessions[sessionID]
+	if !ok || sess.UserID != userID {
+		return domain.FocusSession{}, ErrNotFound
+	}
 	return *sess, nil
+}
+
+func (m *MemoryStore) GetFocusByRequest(userID int64, requestID string) (domain.FocusSession, error) {
+	if !validFocusRequestID(requestID) {
+		return domain.FocusSession{}, ErrInvalidInput
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	id, ok := m.focusRequests[focusRequestKey{userID, requestID}]
+	if !ok {
+		return domain.FocusSession{}, ErrNotFound
+	}
+	return *m.focusSessions[id], nil
 }
 
 func (m *MemoryStore) FinishFocus(userID, sessionID int64, now time.Time) (domain.FocusSession, domain.User, *domain.Cat, error) {
@@ -541,6 +618,9 @@ func (m *MemoryStore) FinishFocus(userID, sessionID int64, now time.Time) (domai
 		return domain.FocusSession{}, domain.User{}, nil, fmt.Errorf("%w: session already finalized", ErrInvalidInput)
 	}
 
+	if sess.Recoverable && sess.Mode == "countdown" && now.Before(sess.StartedAt.Add(time.Duration(sess.TargetMinutes)*time.Minute)) {
+		return domain.FocusSession{}, domain.User{}, nil, ErrFocusNotDue
+	}
 	actualMinutes := domain.EffectiveFocusMinutes(*sess, now)
 
 	isDualSync := m.hasDualSyncOverlapLocked(sess, now)
@@ -629,12 +709,15 @@ func (m *MemoryStore) ListInventory(userID int64) ([]domain.InventoryItem, error
 }
 
 func (m *MemoryStore) BuyShopItem(userID int64, itemID string, quantity int) (domain.User, domain.InventoryItem, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.buyShopItemLocked(userID, itemID, quantity)
+}
+
+func (m *MemoryStore) buyShopItemLocked(userID int64, itemID string, quantity int) (domain.User, domain.InventoryItem, error) {
 	if quantity <= 0 {
 		quantity = 1
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	cp, _, err := m.activeCoupleLocked(userID)
 	if err != nil {
@@ -734,6 +817,8 @@ func (m *MemoryStore) activeCoupleLocked(userID int64) (*domain.Couple, *domain.
 }
 
 func (m *MemoryStore) archiveCoupleLocked(cp *domain.Couple) {
+	m.pauseSharedGoalLocked(cp.ID)
+	m.disableQuietNotesLocked(cp.ID)
 	cp.Status = "archived"
 	delete(m.inviteIndex, cp.InviteCode)
 	delete(m.userCouple, cp.UserAID)

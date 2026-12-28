@@ -21,6 +21,9 @@ var (
 	ErrNotCooling        = errors.New("couple is not in unbind cooling period")
 	ErrAlreadyOwned      = errors.New("decor item already owned")
 	ErrForbidden         = errors.New("forbidden")
+	ErrQuietNoteChanged  = errors.New("quiet note board changed")
+	ErrFocusRunning      = errors.New("another focus session is running")
+	ErrFocusNotDue       = errors.New("focus countdown has not elapsed")
 )
 
 type FeedResult struct {
@@ -38,6 +41,15 @@ type PetResult struct {
 }
 
 type Store interface {
+	GetQuietNotes(userID int64) (QuietNoteView, error)
+	CheckQuietNoteScope(userID, coupleID int64, revision *int64) error
+	ApplyQuietNote(userID int64, req QuietNoteCommand, clock func() time.Time) (QuietNoteReceipt, error)
+	GetQuietNoteReceipt(userID, coupleID int64, requestID string) (QuietNoteReceipt, error)
+	GetSharedGoal(userID int64, now time.Time) (SharedGoalView, error)
+	GetSharedGoalReceipt(userID, coupleID int64, requestID string) (SharedGoalReceipt, error)
+	ApplySharedGoal(userID int64, req SharedGoalCommand, clock func() time.Time) (SharedGoalReceipt, error)
+	ApplyAction(userID int64, req ActionRequest) (ActionReceipt, int64, error)
+	GetActionReceipt(userID int64, requestID string) (ActionReceipt, error)
 	LoginOrCreateUser(nickname string) (domain.User, error)
 	GetUser(userID int64) (domain.User, error)
 
@@ -55,9 +67,13 @@ type Store interface {
 	ToggleVacation(userID int64, enable bool) (domain.Cat, error)
 
 	StartFocus(userID int64, tag, mode string, targetMinutes int) (domain.FocusSession, error)
+	StartFocusRecoverable(userID int64, tag, mode string, targetMinutes int, requestID string) (domain.FocusSession, bool, error)
+	GetFocusSession(userID, sessionID int64) (domain.FocusSession, error)
+	GetFocusByRequest(userID int64, requestID string) (domain.FocusSession, error)
 	FinishFocus(userID, sessionID int64, now time.Time) (domain.FocusSession, domain.User, *domain.Cat, error)
 	AbortFocus(userID, sessionID int64) (domain.FocusSession, error)
 	GetFocusWeek(userID int64, now time.Time) (domain.FocusWeek, error)
+	GetFocusWeekIn(userID int64, now time.Time, location *time.Location) (domain.FocusWeek, error)
 
 	ListShopItems() ([]domain.ShopItem, error)
 	ListInventory(userID int64) ([]domain.InventoryItem, error)

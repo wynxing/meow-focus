@@ -14,7 +14,7 @@ void main() {
   if (patched != original) {
     file.writeAsStringSync(patched);
     stdout.writeln(
-      'Patched ${file.path} with INTERNET permission, cleartext traffic, and app label.',
+      'Patched ${file.path} with required app permissions, updater and widget provider.',
     );
   } else {
     stdout.writeln('${file.path} already configured.');
@@ -27,5 +27,25 @@ void main() {
   activity.parent.createSync(recursive: true);
   paths.parent.createSync(recursive: true);
   File('${source.path}/MainActivity.kt').copySync(activity.path);
+  File('${source.path}/AccountVault.kt')
+      .copySync('${activity.parent.path}/AccountVault.kt');
   File('${source.path}/update_paths.xml').copySync(paths.path);
+  for (final name in [
+    'MeowWidgetProvider.kt',
+    'WidgetWire.kt',
+    'QuietFocusNotifications.kt',
+  ]) {
+    File('${source.path}/$name').copySync('${activity.parent.path}/$name');
+  }
+  const resources = 'android/app/src/main/res';
+  for (final entry in const [
+    'layout/meow_widget.xml',
+    'xml/meow_widget_info.xml',
+    'drawable/meow_widget_paper.xml',
+    'values/meow_widget_strings.xml',
+  ]) {
+    final destination = File('$resources/$entry');
+    destination.parent.createSync(recursive: true);
+    File('${source.path}/widget_res/$entry').copySync(destination.path);
+  }
 }

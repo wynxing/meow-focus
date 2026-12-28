@@ -71,6 +71,26 @@ void main() {
     },
   );
 
+  test('server zone must match request or explicit UTC fallback', () {
+    final raw = FocusWeek.empty(DateTime.utc(2026, 12, 26)).toJson();
+    raw['timezone'] = 'Asia/Shanghai';
+    final local = FocusWeek.fromJson(raw, requestedTimezone: 'Asia/Shanghai');
+    expect(local.timezone, 'Asia/Shanghai');
+    expect(local.usedUtcFallback, isFalse);
+    expect(() => local.rollTo(DateTime.now()), throwsStateError);
+    expect(
+      () => FocusWeek.fromJson(raw, requestedTimezone: 'America/New_York'),
+      throwsFormatException,
+    );
+    raw['timezone'] = 'UTC';
+    final fallback = FocusWeek.fromJson(
+      raw,
+      requestedTimezone: 'Asia/Shanghai',
+    );
+    expect(fallback.usedUtcFallback, isTrue);
+    expect(fallback.days.last.date, local.days.last.date);
+  });
+
   test('online totals include the server-provided settled dual sync count', () {
     final week = FocusWeek.empty(DateTime.utc(2026, 12, 27)).toJson();
     final last = (week['days'] as List).last as Map<String, dynamic>;

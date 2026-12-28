@@ -74,6 +74,27 @@ func testFocusWeek(t *testing.T, st Store) {
 			t.Fatalf("unexpected history: %+v", day)
 		}
 	}
+	zone, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := st.GetFocusWeekIn(owner.ID, otherEnd, zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if local.Timezone != "Asia/Shanghai" || local.Days[6].Date != otherEnd.In(zone).Format("2006-01-02") {
+		t.Fatalf("local report %+v", local)
+	}
+	for _, day := range local.Days {
+		if day.Date == ownEnd.In(zone).Format("2006-01-02") {
+			if day.Sessions != 1 || day.Minutes != 25 {
+				t.Fatalf("local own day %+v", day)
+			}
+		} else if day.Sessions != 0 {
+			t.Fatalf("leaked history %+v", day)
+		}
+	}
+
 	future, err := st.GetFocusWeek(owner.ID, otherEnd.AddDate(0, 0, 7))
 	if err != nil {
 		t.Fatal(err)

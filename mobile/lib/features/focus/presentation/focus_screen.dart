@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/assets/asset_manifest.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/cat_orange_alive_rig.dart';
 import '../../../core/widgets/cat_soft_mesh.dart';
@@ -148,7 +149,7 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
               final timerState = sheetRef.watch(focusTimerProvider);
               final timerCtrl = sheetRef.read(focusTimerProvider.notifier);
               final appState = sheetRef.watch(appControllerProvider);
-              final locked = timerState.isRunning || timerState.isStarting;
+              final locked = timerState.isRunning || timerState.isStarting || timerState.isPending;
               return InkPanel(
                 radius: 24,
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -286,7 +287,14 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
     final appState = ref.watch(appControllerProvider);
     final timerState = ref.watch(focusTimerProvider);
     final timerCtrl = ref.read(focusTimerProvider.notifier);
-    final appCtrl = ref.read(appControllerProvider.notifier);
+    ref.listen(focusTimerProvider, (previous, next) {
+      if (appRouter.routeInformationProvider.value.uri.path != '/focus' || !mounted) return;
+      if (next.completedNotice != null && next.completedNotice != previous?.completedNotice) {
+        unawaited(_showCompletionDialog(next.completedNotice!));
+      } else if (next.notice != null && next.notice != previous?.notice && next.completedNotice == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(next.notice!), behavior: SnackBarBehavior.floating));
+      }
+    });
     final mins = (timerState.remainingSeconds ~/ 60).toString().padLeft(2, '0');
     final secs = (timerState.remainingSeconds % 60).toString().padLeft(2, '0');
     final isRunning = timerState.isRunning;
@@ -390,48 +398,11 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
                                 child: PaperButton(
                                   expand: true,
                                   label: timerState.isStarting
-                                      ? '启动中...'
-                                      : (isRunning ? '放弃本次专注' : '开始番茄钟'),
-                                  onPressed: timerState.isStarting
-                                      ? null
-                                      : isRunning
-                                          ? () async {
-                                              timerCtrl.abort();
-                                              await appCtrl.abortFocusOnServer();
-                                              if (!context.mounted) return;
-                                              ScaffoldMessenger.of(context).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text('已提前结束专注，本次不扣猫咪额外饱腹度'),
-                                                  behavior: SnackBarBehavior.floating,
-                                                ),
-                                              );
-                                            }
-                                          : () async {
-                                              final runScope = appCtrl.focusRunScope;
-                                              timerCtrl.setStarting(true);
-                                              final startErr = await appCtrl.startFocusOnServer(
-                                                tag: timerState.selectedTag,
-                                                targetMinutes: timerState.targetMinutes,
-                                              );
-                                              timerCtrl.setStarting(false);
-                                              if (startErr != null) {
-                                                if (context.mounted) {
-                                                  ScaffoldMessenger.of(context).showSnackBar(
-                                                    SnackBar(content: Text('无法开始专注：$startErr'), behavior: SnackBarBehavior.floating),
-                                                  );
-                                                }
-                                                return;
-                                              }
-                                              if (!context.mounted) return;
-                                              timerCtrl.start(() async {
-                                                final msg = await appCtrl.completeFocusSession(
-                                                  minutes: timerState.targetMinutes,
-                                                  dualSync: appState.partner.isFocusingNow,
-                                                  runScope: runScope,
-                                                );
-                                                await _showCompletionDialog(msg);
-                                              });
-                                            },
+                                      ? '同步中...'
+                                      : timerState.isPending ? '重试同步' : (isRunning ? '放弃本次专注' : '开始番茄钟'),
+                                  onPressed: timerState.isStarting ? null : timerState.isPending
+                                      ? () => timerCtrl.recover(userRetry: true)
+                                      : isRunning ? timerCtrl.abortDurable : timerCtrl.startDurable,
                                   icon: RisoGlyph(
                                     isRunning ? RisoGlyphKind.stop : RisoGlyphKind.play,
                                     size: 20,

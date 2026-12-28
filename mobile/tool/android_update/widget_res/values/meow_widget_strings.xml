@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="meow_widget_name">喵时 · 小屋</string>
+    <string name="meow_widget_description">最近可信猫咪状态和本人专注预计截止时间，不重复计时</string>
+    <string name="meow_widget_cat_description">打开小屋</string>
+</resources>

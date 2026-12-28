@@ -265,6 +265,17 @@ class RoomScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 14),
                 const Text('喂食', style: TextStyle(fontFamily: 'MeowSans', fontSize: 17, fontWeight: FontWeight.w700, color: AppTheme.risoInk)),
+                if (ref.read(appControllerProvider.notifier).hasPendingSharedAction)
+                  TextButton(
+                    onPressed: isFeeding ? null : () async {
+                      setSheetState(() => isFeeding = true);
+                      final msg = await ref.read(appControllerProvider.notifier).confirmPendingSharedAction();
+                      if (!ctx.mounted) return;
+                      setSheetState(() => isFeeding = false);
+                      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(msg)));
+                    },
+                    child: const Text('确认或重试上一笔'),
+                  ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: noteCtrl,
