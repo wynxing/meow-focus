@@ -68,6 +68,15 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                       ),
                     ],
                   ),
+                  if (state.isOnline)
+                    TextButton(
+                      onPressed: _busyItemId != null ? null : () async {
+                        final msg = await controller.confirmPendingSharedAction();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                      },
+                      child: const Text('确认上一笔操作'),
+                    ),
                   const SizedBox(height: 10),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,

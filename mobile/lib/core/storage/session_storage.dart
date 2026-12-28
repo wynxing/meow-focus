@@ -46,6 +46,9 @@ abstract class SessionStorage {
   String? loadLocalFocusWeek();
   Future<void> saveLocalFocusWeek(String json);
 
+  String? loadAction(String scope);
+  Future<void> saveAction(String scope, String? json);
+
   String? loadFocusRun();
   Future<void> saveFocusRun(String? json);
 }
@@ -57,6 +60,19 @@ class InMemorySessionStorage implements SessionStorage {
   PersistedSession _current;
   String? _localFocusWeek;
   String? _focusRun;
+  final _actions = <String, String>{};
+
+  @override
+  String? loadAction(String scope) => _actions[scope];
+
+  @override
+  Future<void> saveAction(String scope, String? json) async {
+    if (json == null) {
+      _actions.remove(scope);
+    } else {
+      _actions[scope] = json;
+    }
+  }
 
   @override
   String? loadFocusRun() => _focusRun;
@@ -143,6 +159,20 @@ class SharedPreferencesSessionStorage implements SessionStorage {
   static const _keyFocusRun = 'meow.focus_run.v1';
 
   final SharedPreferences _prefs;
+
+  @override
+  String? loadAction(String scope) => _prefs.getString("meow.action.v1.$scope");
+
+  @override
+  Future<void> saveAction(String scope, String? json) async {
+    final key = "meow.action.v1.$scope";
+    final ok = json == null
+        ? await _prefs.remove(key)
+        : await _prefs.setString(key, json);
+    if (!ok) {
+      throw StateError("Could not save pending action");
+    }
+  }
 
   @override
   PersistedSession load() {

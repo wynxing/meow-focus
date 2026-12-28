@@ -40,6 +40,8 @@ type PetResult struct {
 }
 
 type Store interface {
+	ApplyAction(userID int64, req ActionRequest) (ActionReceipt, int64, error)
+	GetActionReceipt(userID int64, requestID string) (ActionReceipt, error)
 	LoginOrCreateUser(nickname string) (domain.User, error)
 	GetUser(userID int64) (domain.User, error)
 

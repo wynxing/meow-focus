@@ -121,6 +121,7 @@ func buildRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecr
 	}
 	couple.RegisterRoutes(mux, st, hub)
 	cat.RegisterRoutes(mux, st, hub)
+	registerActions(mux, st, hub)
 	focus.RegisterRoutes(mux, st, hub, nowFn)
 	shop.RegisterRoutes(mux, st)
 

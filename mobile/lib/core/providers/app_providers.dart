@@ -184,6 +184,7 @@ class AppController extends StateNotifier<AppViewState> {
 
   final ApiClient apiClient;
   bool _petInFlight = false;
+  bool _actionInFlight = false;
   final SessionStorage storage;
   final AccountVault accountVault;
   final Future<SecureAccountApi> Function(String, {String? expectedServerId})
@@ -1095,18 +1096,159 @@ class AppController extends StateNotifier<AppViewState> {
     return '摸摸头成功，心情 +3';
   }
 
+  /// One pending intention per authenticated server/account, separate from
+  /// the focus journal and local demo. Never apply a retry to a different cat.
+  Future<String> _performSharedAction(
+    String action,
+    String itemId, {
+    String note = '',
+    bool confirmOnly = false,
+  }) async {
+    if (_actionInFlight) return '上一笔操作正在确认，请稍候。';
+    final scope = focusRunScope;
+    final token = apiClient.authToken;
+    bool current() =>
+        _connectionMatches(scope, token) &&
+        apiClient.currentUserId == scope.userId;
+    if (!current() || token == null || (!confirmOnly && state.cat.id <= 0)) {
+      return '请先恢复连接并领养猫咪。';
+    }
+    final journalKey = base64Url.encode(
+      utf8.encode(jsonEncode([scope.serverUrl, scope.serverId, scope.userId])),
+    );
+    final desired = <String, dynamic>{
+      'action': action,
+      'cat_id': state.cat.id,
+      'item_id': itemId,
+      'note': note,
+      'quantity': action == 'buy' ? 1 : 0,
+    };
+    _actionInFlight = true;
+    try {
+      final raw = storage.loadAction(journalKey);
+      final pending = raw == null
+          ? null
+          : jsonDecode(raw) as Map<String, dynamic>;
+      if (confirmOnly && pending == null) return '没有待确认的操作。';
+      final body = pending == null
+          ? <String, dynamic>{...desired, 'request_id': FocusRun.newKey()}
+          : Map<String, dynamic>.from(pending['body'] as Map);
+      final id = body['request_id'] as String;
+      final same = desired.entries.every((e) => body[e.key] == e.value);
+      if (pending != null && pending['legacy'] == true) {
+        if (!await syncFromServer() || !current()) {
+          return '旧服务的上一笔操作结果未知，暂不重复提交。';
+        }
+        await storage.saveAction(journalKey, null);
+        return '旧服务无法确认上一笔操作是否成功；已刷新背包和金币，请核对后再点击。';
+      }
+      if (pending == null) {
+        await storage.saveAction(
+          journalKey,
+          jsonEncode({'body': body, 'legacy': false}),
+        );
+      }
+      if (!current()) return '连接已切换，上一笔操作已保留。';
+      Map<String, dynamic>? receipt;
+      if (pending != null) {
+        try {
+          receipt = await apiClient.fetchActionReceipt(id);
+        } on DioException catch (e) {
+          if (e.response?.statusCode != 404 ||
+              e.response?.data is! Map ||
+              (e.response?.data as Map)['error'] != 'not found') {
+            rethrow;
+          }
+          if (!same && !confirmOnly) {
+            return '上一笔尚未确认，请先点击「确认上一笔操作」。';
+          }
+        }
+      }
+      if (!current()) return '连接已切换，上一笔操作已保留。';
+      if (receipt == null) {
+        try {
+          receipt = await apiClient.applyRecoverableAction(body);
+        } catch (e) {
+          // Only explicit HTTP route absence on the first attempt permits one
+          // legacy write. Never fall back after an uncertain modern attempt.
+          if (pending != null ||
+              !ApiClient.isUnsupportedFocusRecovery(e) ||
+              !current()) {
+            rethrow;
+          }
+          await storage.saveAction(
+            journalKey,
+            jsonEncode({'body': body, 'legacy': true}),
+          );
+          if (!current() || state.cat.id != body['cat_id']) {
+            return '连接或猫咪已变化，未重新提交。';
+          }
+          final legacy = action == 'feed'
+              ? await apiClient.feedCat(itemId, note)
+              : await apiClient.buyShopItem(itemId);
+          if (!current()) return '连接已切换，旧服务结果待核对。';
+          final synced = await syncFromServer();
+          if (!current()) return '连接已切换，旧服务结果待核对。';
+          if (!synced) return '旧服务已响应，请联网核对背包和金币。';
+          await storage.saveAction(journalKey, null);
+          return action == 'feed'
+              ? (legacy['message'] as String? ?? '投喂成功')
+              : '购买成功';
+        }
+      }
+      final outcome = receipt['outcome'];
+      if (receipt['request_id'] != id ||
+          outcome is! String ||
+          !const {
+            'applied',
+            'cat_changed',
+            'invalid_item',
+            'insufficient_coins',
+            'insufficient_item',
+            'cat_full',
+            'already_owned',
+          }.contains(outcome)) {
+        return '服务返回的操作结果无法确认，请稍后再试。';
+      }
+      if (!current()) return '连接已切换，上一笔操作已保留。';
+      final synced = await syncFromServer();
+      if (!current()) return '连接已切换，上一笔操作已保留。';
+      final label = body['action'] == 'feed' ? '投喂' : '购买';
+      final exp = receipt['actual_exp'] as int? ?? 0;
+      final message = switch (outcome) {
+        'applied' => exp > 0 ? '$label成功！经验 +$exp' : '$label成功',
+        'cat_changed' => '原猫咪或共养关系已变化，未执行',
+        'invalid_item' => '物品不存在或不可用',
+        'insufficient_coins' => '金币不够，先专注赚点吧',
+        'insufficient_item' => '共享背包没有这份食物',
+        'cat_full' => '猫猫已经吃饱啦，食物未扣除',
+        'already_owned' => '这项小屋物品已经拥有啦',
+        _ => '操作结果未知',
+      };
+      if (!synced) return '$message；背包尚未刷新，暂不重复提交。';
+      await storage.saveAction(journalKey, null);
+      return pending == null ? message : '上一笔已确认：$message。本次未额外提交。';
+    } catch (_) {
+      return '这笔操作的结果暂未确认，联网后点击「确认上一笔操作」；不会自动重复扣除。';
+    } finally {
+      _actionInFlight = false;
+    }
+  }
+
+  Future<String> confirmPendingSharedAction() async {
+    if (!state.isOnline) return '请先恢复连接。';
+    return _performSharedAction('', '', confirmOnly: true);
+  }
+
   Future<String> feedCat(String itemId, String note) async {
     if (state.isOnline) {
-      try {
-        final res = await apiClient.feedCat(itemId, note);
-        await syncFromServer();
-        final msg = res['message'] as String? ?? '投喂成功';
-        final exp = (res['actual_exp'] as num?)?.toInt() ?? 0;
-        return exp > 0 ? '$msg！经验 +$exp' : msg;
-      } catch (e) {
-        return ApiClient.describeError(e);
-      }
+      return _performSharedAction(
+        'feed',
+        itemId,
+        note: String.fromCharCodes(note.trim().runes.take(20)),
+      );
     }
+    if (storage.load().isOnline) return '连接尚未恢复，请稍后再试。';
 
     if (state.cat.satiety >= 100) {
       return '猫猫已经吃饱啦，食物退回共享背包';
@@ -1182,27 +1324,9 @@ class AppController extends StateNotifier<AppViewState> {
 
   Future<String> buyItem(String itemId) async {
     if (state.isOnline) {
-      try {
-        await apiClient.buyShopItem(itemId);
-        await syncFromServer();
-        final item = state.shopCatalog.firstWhere(
-          (e) => e.id == itemId,
-          orElse: () => ShopItem(
-            id: itemId,
-            category: 'staple',
-            name: itemId,
-            description: '',
-            price: 0,
-            satietyDelta: 0,
-            expDelta: 0,
-            moodDelta: 0,
-          ),
-        );
-        return '已购买 ${item.name}';
-      } catch (e) {
-        return ApiClient.describeError(e);
-      }
+      return _performSharedAction('buy', itemId);
     }
+    if (storage.load().isOnline) return '连接尚未恢复，请稍后再试。';
 
     final item = state.shopCatalog.firstWhere((e) => e.id == itemId);
     if (state.self.coins < item.price) {

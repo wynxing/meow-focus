@@ -367,6 +367,25 @@ class ApiClient {
     return res.data ?? {};
   }
 
+  Future<Map<String, dynamic>> applyRecoverableAction(
+    Map<String, dynamic> body,
+  ) async {
+    final res = await dio.post<Map<String, dynamic>>(
+      '/actions',
+      data: body,
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchActionReceipt(String requestId) async {
+    final res = await dio.get<Map<String, dynamic>>(
+      '/actions/$requestId',
+      options: _authOptions(),
+    );
+    return res.data ?? {};
+  }
+
   Future<Map<String, dynamic>> feedCat(String itemId, String note) async {
     final res = await dio.post<Map<String, dynamic>>(
       '/cat/feed',

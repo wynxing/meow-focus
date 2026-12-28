@@ -27,6 +27,7 @@ type MemoryStore struct {
 	cats               map[int64]*domain.Cat
 	focusSessions      map[int64]*domain.FocusSession
 	focusRequests      map[focusRequestKey]int64
+	actionReceipts     map[focusRequestKey]actionRecord
 	shopCatalog        []domain.ShopItem
 	shopIndex          map[string]domain.ShopItem
 	inventory          map[int64]map[string]*domain.InventoryItem
@@ -66,6 +67,7 @@ func NewMemoryStore() *MemoryStore {
 		cats:               make(map[int64]*domain.Cat),
 		focusSessions:      make(map[int64]*domain.FocusSession),
 		focusRequests:      make(map[focusRequestKey]int64),
+		actionReceipts:     make(map[focusRequestKey]actionRecord),
 		shopCatalog:        catalog,
 		shopIndex:          idx,
 		inventory:          make(map[int64]map[string]*domain.InventoryItem),
@@ -352,14 +354,17 @@ func (m *MemoryStore) GetCatByUser(userID int64) (domain.Cat, error) {
 }
 
 func (m *MemoryStore) FeedCat(userID int64, itemID, note string) (FeedResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.feedCatLocked(userID, itemID, note)
+}
+
+func (m *MemoryStore) feedCatLocked(userID int64, itemID, note string) (FeedResult, error) {
 	note = strings.TrimSpace(note)
 	if utf8.RuneCountInString(note) > 20 {
 		runes := []rune(note)
 		note = string(runes[:20])
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	cp, cat, err := m.activeCoupleLocked(userID)
 	if err != nil {
@@ -692,12 +697,15 @@ func (m *MemoryStore) ListInventory(userID int64) ([]domain.InventoryItem, error
 }
 
 func (m *MemoryStore) BuyShopItem(userID int64, itemID string, quantity int) (domain.User, domain.InventoryItem, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.buyShopItemLocked(userID, itemID, quantity)
+}
+
+func (m *MemoryStore) buyShopItemLocked(userID int64, itemID string, quantity int) (domain.User, domain.InventoryItem, error) {
 	if quantity <= 0 {
 		quantity = 1
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	cp, _, err := m.activeCoupleLocked(userID)
 	if err != nil {

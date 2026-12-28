@@ -483,17 +483,27 @@ func (p *PostgresStore) GetCatByUser(userID int64) (domain.Cat, error) {
 }
 
 func (p *PostgresStore) FeedCat(userID int64, itemID, note string) (FeedResult, error) {
+	ctx := context.Background()
+	var res FeedResult
+	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		res, err = p.feedCatTx(ctx, tx, userID, itemID, note)
+		return err
+	})
+	return res, err
+}
+
+func (p *PostgresStore) feedCatTx(ctx context.Context, tx *sql.Tx, userID int64, itemID, note string) (FeedResult, error) {
 	note = strings.TrimSpace(note)
 	if utf8.RuneCountInString(note) > 20 {
 		note = string([]rune(note)[:20])
 	}
 
-	ctx := context.Background()
 	now := time.Now().UTC()
 	var res FeedResult
 	var fullCat *domain.Cat
 
-	err := p.withTx(ctx, func(tx *sql.Tx) error {
+	err := func() error {
 		cp, cat, err := p.activeCoupleAndCatTx(ctx, tx, userID, true)
 		if err != nil {
 			return err
@@ -528,11 +538,14 @@ func (p *PostgresStore) FeedCat(userID int64, itemID, note string) (FeedResult, 
 		err = tx.QueryRowContext(ctx, `
 			SELECT quantity FROM couple_inventory
 			WHERE couple_id = $1 AND item_id = $2 FOR UPDATE`, cp.ID, itemID).Scan(&qty)
-		if errors.Is(err, sql.ErrNoRows) || qty <= 0 {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrInsufficientItem
 		}
 		if err != nil {
 			return err
+		}
+		if qty <= 0 {
+			return ErrInsufficientItem
 		}
 
 		if domain.ApplyNaturalDecay(&cat, now) {
@@ -594,7 +607,7 @@ func (p *PostgresStore) FeedCat(userID int64, itemID, note string) (FeedResult, 
 			Message:   "投喂成功",
 		}
 		return nil
-	})
+	}()
 	if errors.Is(err, ErrCatAlreadyFull) && fullCat != nil {
 		return FeedResult{
 			Cat:      *fullCat,
@@ -1011,15 +1024,26 @@ func (p *PostgresStore) ListInventory(userID int64) ([]domain.InventoryItem, err
 }
 
 func (p *PostgresStore) BuyShopItem(userID int64, itemID string, quantity int) (domain.User, domain.InventoryItem, error) {
+	ctx := context.Background()
+	var u domain.User
+	var inv domain.InventoryItem
+	err := p.withTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		u, inv, err = p.buyShopItemTx(ctx, tx, userID, itemID, quantity)
+		return err
+	})
+	return u, inv, err
+}
+
+func (p *PostgresStore) buyShopItemTx(ctx context.Context, tx *sql.Tx, userID int64, itemID string, quantity int) (domain.User, domain.InventoryItem, error) {
 	if quantity <= 0 {
 		quantity = 1
 	}
-	ctx := context.Background()
 	now := time.Now().UTC()
 	var u domain.User
 	var inv domain.InventoryItem
 
-	err := p.withTx(ctx, func(tx *sql.Tx) error {
+	err := func() error {
 		cp, _, err := p.activeCoupleAndCatTx(ctx, tx, userID, false)
 		if err != nil {
 			return err
@@ -1090,7 +1114,7 @@ func (p *PostgresStore) BuyShopItem(userID int64, itemID string, quantity int) (
 			inv.PurchasedBy = &v
 		}
 		return nil
-	})
+	}()
 	return u, inv, err
 }
 
