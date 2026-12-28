@@ -121,14 +121,14 @@ class QuietNotificationController
         await _storage.saveAction(quietNotificationPrefKey, updated.encode());
         if (_closed) return '设置页面已关闭。';
         state = updated;
-        return '${label}已开启。';
+        return '$label已开启。';
       }
       // Disable immediately, regardless of disk success.
       state = changed(false);
       final cancel = cancelType();
       await _storage.saveAction(quietNotificationPrefKey, state.encode());
       await cancel;
-      return '${label}已关闭。';
+      return '$label已关闭。';
     } catch (_) {
       return '通知设置未能完整保存，请重试；本次运行不会重新发送旧提醒。';
     } finally {

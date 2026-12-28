@@ -51,11 +51,12 @@ class _QuietNotificationPanelState extends ConsumerState<QuietNotificationPanel>
     final partner = await ref
         .read(quietNotificationProvider.notifier)
         .companionPermissionAvailable();
-    if (mounted)
+    if (mounted) {
       setState(() {
         _allowed = allowed;
         _companionAllowed = partner;
       });
+    }
   }
 
   Future<void> _run(Future<String> Function() action) async {
