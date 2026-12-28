@@ -27,5 +27,7 @@ void main() {
   activity.parent.createSync(recursive: true);
   paths.parent.createSync(recursive: true);
   File('${source.path}/MainActivity.kt').copySync(activity.path);
+  File('${source.path}/AccountVault.kt')
+      .copySync('${activity.parent.path}/AccountVault.kt');
   File('${source.path}/update_paths.xml').copySync(paths.path);
 }

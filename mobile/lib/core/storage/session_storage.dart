@@ -8,6 +8,8 @@ class PersistedSession {
     this.authToken,
     this.userId,
     this.isOnline = false,
+    this.secureAccount = false,
+    this.secureServerId,
     this.showWelcomeGuide = true,
   });
 
@@ -16,6 +18,8 @@ class PersistedSession {
   final String? authToken;
   final int? userId;
   final bool isOnline;
+  final bool secureAccount;
+  final String? secureServerId;
   final bool showWelcomeGuide;
 }
 
@@ -29,6 +33,8 @@ abstract class SessionStorage {
     String? authToken,
     int? userId,
     required bool isOnline,
+    bool secureAccount = false,
+    String? secureServerId,
   });
 
   /// Switches back to demo mode while keeping the last server URL and nickname.
@@ -43,7 +49,7 @@ abstract class SessionStorage {
 
 class InMemorySessionStorage implements SessionStorage {
   InMemorySessionStorage([PersistedSession initial = const PersistedSession()])
-      : _current = initial;
+    : _current = initial;
 
   PersistedSession _current;
   String? _localFocusWeek;
@@ -58,11 +64,15 @@ class InMemorySessionStorage implements SessionStorage {
     String? authToken,
     int? userId,
     required bool isOnline,
+    bool secureAccount = false,
+    String? secureServerId,
   }) async {
     _current = PersistedSession(
       serverUrl: serverUrl,
       nickname: nickname,
-      authToken: authToken,
+      authToken: secureAccount ? null : authToken,
+      secureAccount: secureAccount,
+      secureServerId: secureServerId,
       userId: userId,
       isOnline: isOnline,
       showWelcomeGuide: _current.showWelcomeGuide,
@@ -77,6 +87,8 @@ class InMemorySessionStorage implements SessionStorage {
       authToken: null,
       userId: null,
       isOnline: false,
+      secureAccount: _current.secureAccount,
+      secureServerId: _current.secureServerId,
       showWelcomeGuide: _current.showWelcomeGuide,
     );
   }
@@ -97,6 +109,8 @@ class InMemorySessionStorage implements SessionStorage {
       authToken: _current.authToken,
       userId: _current.userId,
       isOnline: _current.isOnline,
+      secureAccount: _current.secureAccount,
+      secureServerId: _current.secureServerId,
       showWelcomeGuide: show,
     );
   }
@@ -108,6 +122,8 @@ class SharedPreferencesSessionStorage implements SessionStorage {
   static const _keyServerUrl = 'meow.server_url';
   static const _keyNickname = 'meow.nickname';
   static const _keyAuthToken = 'meow.auth_token';
+  static const _keySecureAccount = 'meow.secure_account.v1';
+  static const _keySecureServerId = 'meow.secure_server_id.v1';
   static const _keyUserId = 'meow.user_id';
   static const _keyIsOnline = 'meow.is_online';
   static const _keyShowWelcomeGuide = 'meow.show_welcome_guide';
@@ -123,7 +139,14 @@ class SharedPreferencesSessionStorage implements SessionStorage {
     return PersistedSession(
       serverUrl: (rawUrl == null || rawUrl.isEmpty) ? null : rawUrl,
       nickname: (rawNick == null || rawNick.isEmpty) ? null : rawNick,
-      authToken: (rawToken == null || rawToken.isEmpty) ? null : rawToken,
+      authToken:
+          (_prefs.getBool(_keySecureAccount) == true ||
+              rawToken == null ||
+              rawToken.isEmpty)
+          ? null
+          : rawToken,
+      secureAccount: _prefs.getBool(_keySecureAccount) ?? false,
+      secureServerId: _prefs.getString(_keySecureServerId),
       userId: _prefs.getInt(_keyUserId),
       isOnline: _prefs.getBool(_keyIsOnline) ?? false,
       showWelcomeGuide: _prefs.getBool(_keyShowWelcomeGuide) ?? true,
@@ -137,11 +160,23 @@ class SharedPreferencesSessionStorage implements SessionStorage {
     String? authToken,
     int? userId,
     required bool isOnline,
+    bool secureAccount = false,
+    String? secureServerId,
   }) async {
+    if (!await _prefs.setBool(_keySecureAccount, secureAccount)) {
+      throw StateError('Could not save account mode');
+    }
+    if (secureAccount && secureServerId != null) {
+      if (!await _prefs.setString(_keySecureServerId, secureServerId)) {
+        throw StateError('Could not save service identity');
+      }
+    } else {
+      await _prefs.remove(_keySecureServerId);
+    }
     await _prefs.setString(_keyServerUrl, serverUrl);
     await _prefs.setString(_keyNickname, nickname);
     await _prefs.setBool(_keyIsOnline, isOnline);
-    if (authToken != null && authToken.isNotEmpty) {
+    if (!secureAccount && authToken != null && authToken.isNotEmpty) {
       await _prefs.setString(_keyAuthToken, authToken);
     } else {
       await _prefs.remove(_keyAuthToken);

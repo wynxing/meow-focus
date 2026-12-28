@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../assets/asset_manifest.dart';
+import '../account/secure_account_api.dart';
+import '../account/account_vault.dart';
 import '../audio/sound_service.dart';
 import '../models/app_models.dart';
 import '../models/focus_week.dart';
@@ -26,6 +29,7 @@ class AppViewState {
     this.petCountToday = 0,
     this.unbindCooling = false,
     this.isOnline = false,
+    this.secureAccount = false,
     this.serverUrl = 'http://localhost:8080/api/v1',
     this.activeFocusSessionId,
     this.lastRealtimeNotice,
@@ -46,6 +50,7 @@ class AppViewState {
   final int petCountToday;
   final bool unbindCooling;
   final bool isOnline;
+  final bool secureAccount;
   final String serverUrl;
   final int? activeFocusSessionId;
   final String? lastRealtimeNotice;
@@ -88,6 +93,7 @@ class AppViewState {
     int? petCountToday,
     bool? unbindCooling,
     bool? isOnline,
+    bool? secureAccount,
     String? serverUrl,
     int? activeFocusSessionId,
     bool clearActiveFocusSession = false,
@@ -110,6 +116,7 @@ class AppViewState {
       petCountToday: petCountToday ?? this.petCountToday,
       unbindCooling: unbindCooling ?? this.unbindCooling,
       isOnline: isOnline ?? this.isOnline,
+      secureAccount: secureAccount ?? this.secureAccount,
       serverUrl: serverUrl ?? this.serverUrl,
       activeFocusSessionId: clearActiveFocusSession
           ? null
@@ -124,23 +131,38 @@ class AppViewState {
 
 /// Binding between a running timer and the connection it started under.
 /// It contains no credentials and must not be persisted as an auth token.
-typedef FocusRunScope = ({bool online, int userId, String serverUrl, int epoch});
+typedef FocusRunScope = ({
+  bool online,
+  int userId,
+  String serverUrl,
+  int epoch,
+});
 
 class AppController extends StateNotifier<AppViewState> {
   AppController({
     ApiClient? apiClient,
     SessionStorage? storage,
-  })  : apiClient = apiClient ?? ApiClient(),
-        storage = storage ?? InMemorySessionStorage(),
-        super(_initialStateFromStorage(storage, apiClient)) {
+    AccountVault? accountVault,
+    Future<SecureAccountApi> Function(String, {String? expectedServerId})?
+    secureConnector,
+  }) : apiClient = apiClient ?? ApiClient(),
+       storage = storage ?? InMemorySessionStorage(),
+       accountVault = accountVault ?? InMemoryAccountVault(),
+       secureConnector =
+           secureConnector ??
+           ((raw, {expectedServerId}) => SecureAccountApi.connect(
+             raw,
+             expectedServerId: expectedServerId,
+           )),
+       super(_initialStateFromStorage(storage, apiClient)) {
     final saved = this.storage.load();
     if (saved.serverUrl != null) {
       this.apiClient.updateBaseUrl(saved.serverUrl!);
     }
     if (saved.isOnline &&
         saved.serverUrl != null &&
-        saved.nickname != null &&
-        saved.nickname!.trim().isNotEmpty) {
+        (saved.secureAccount ||
+            (saved.nickname != null && saved.nickname!.trim().isNotEmpty))) {
       unawaited(restoreSession());
     }
   }
@@ -161,6 +183,10 @@ class AppController extends StateNotifier<AppViewState> {
   final ApiClient apiClient;
   bool _petInFlight = false;
   final SessionStorage storage;
+  final AccountVault accountVault;
+  final Future<SecureAccountApi> Function(String, {String? expectedServerId})
+  secureConnector;
+  SecureAccountApi? _secureApi;
   StreamSubscription<SseEvent>? _sseSub;
   Timer? _sseReconnectTimer;
   bool _disposed = false;
@@ -195,43 +221,167 @@ class AppController extends StateNotifier<AppViewState> {
         : (apiClient?.baseUrl ?? demo.serverUrl);
     final resolvedNick =
         (saved?.nickname != null && saved!.nickname!.trim().isNotEmpty)
-            ? saved.nickname!.trim()
-            : demo.self.nickname;
+        ? saved.nickname!.trim()
+        : demo.self.nickname;
     return demo.copyWith(
       serverUrl: resolvedUrl,
       self: _withNickname(demo.self, resolvedNick),
       showWelcomeGuide: saved?.showWelcomeGuide ?? true,
+      secureAccount: saved?.secureAccount ?? false,
     );
   }
 
   static AppViewState _initialDemoState() {
     const catalog = [
-      ShopItem(id: 'staple_basic', category: 'staple', name: '营养猫粮', description: '1个番茄钟即可买1份，日常兜底刚需', price: 20, satietyDelta: 35, expDelta: 10, moodDelta: 0),
-      ShopItem(id: 'staple_can', category: 'staple', name: '鲜肉主食罐头', description: '大口吃肉，迅速补饱腹感', price: 45, satietyDelta: 60, expDelta: 25, moodDelta: 5),
-      ShopItem(id: 'snack_fish', category: 'snack', name: '冻干小鱼干', description: '香脆加餐，经验心情双丰收', price: 50, satietyDelta: 20, expDelta: 35, moodDelta: 15),
-      ShopItem(id: 'snack_strip', category: 'snack', name: '诱猫条', description: '触发开心撒娇动画与高额经验', price: 80, satietyDelta: 15, expDelta: 50, moodDelta: 25),
-      ShopItem(id: 'toy_feather', category: 'toy', name: '羽毛逗猫棒', description: '摆在小屋里陪猫玩耍解闷', price: 120, satietyDelta: 0, expDelta: 0, moodDelta: 10),
-      ShopItem(id: 'decor_sunflower_bed', category: 'decor', name: '太阳花猫窝', description: '软乎乎的暖桃色花瓣猫窝', price: 200, satietyDelta: 0, expDelta: 0, moodDelta: 0),
-      ShopItem(id: 'decor_window', category: 'decor', name: '晴天落地窗', description: '让小屋清晨充满斜阳窗光', price: 500, satietyDelta: 0, expDelta: 0, moodDelta: 0),
-      ShopItem(id: 'decor_starry_wall', category: 'decor', name: '星空壁纸', description: '夜晚陪读时亮起温柔星点', price: 900, satietyDelta: 0, expDelta: 0, moodDelta: 0),
+      ShopItem(
+        id: 'staple_basic',
+        category: 'staple',
+        name: '营养猫粮',
+        description: '1个番茄钟即可买1份，日常兜底刚需',
+        price: 20,
+        satietyDelta: 35,
+        expDelta: 10,
+        moodDelta: 0,
+      ),
+      ShopItem(
+        id: 'staple_can',
+        category: 'staple',
+        name: '鲜肉主食罐头',
+        description: '大口吃肉，迅速补饱腹感',
+        price: 45,
+        satietyDelta: 60,
+        expDelta: 25,
+        moodDelta: 5,
+      ),
+      ShopItem(
+        id: 'snack_fish',
+        category: 'snack',
+        name: '冻干小鱼干',
+        description: '香脆加餐，经验心情双丰收',
+        price: 50,
+        satietyDelta: 20,
+        expDelta: 35,
+        moodDelta: 15,
+      ),
+      ShopItem(
+        id: 'snack_strip',
+        category: 'snack',
+        name: '诱猫条',
+        description: '触发开心撒娇动画与高额经验',
+        price: 80,
+        satietyDelta: 15,
+        expDelta: 50,
+        moodDelta: 25,
+      ),
+      ShopItem(
+        id: 'toy_feather',
+        category: 'toy',
+        name: '羽毛逗猫棒',
+        description: '摆在小屋里陪猫玩耍解闷',
+        price: 120,
+        satietyDelta: 0,
+        expDelta: 0,
+        moodDelta: 10,
+      ),
+      ShopItem(
+        id: 'decor_sunflower_bed',
+        category: 'decor',
+        name: '太阳花猫窝',
+        description: '软乎乎的暖桃色花瓣猫窝',
+        price: 200,
+        satietyDelta: 0,
+        expDelta: 0,
+        moodDelta: 0,
+      ),
+      ShopItem(
+        id: 'decor_window',
+        category: 'decor',
+        name: '晴天落地窗',
+        description: '让小屋清晨充满斜阳窗光',
+        price: 500,
+        satietyDelta: 0,
+        expDelta: 0,
+        moodDelta: 0,
+      ),
+      ShopItem(
+        id: 'decor_starry_wall',
+        category: 'decor',
+        name: '星空壁纸',
+        description: '夜晚陪读时亮起温柔星点',
+        price: 900,
+        satietyDelta: 0,
+        expDelta: 0,
+        moodDelta: 0,
+      ),
     ];
 
     return AppViewState(
-      cat: const CatState(id: 1, name: '团子', breed: 'orange', stage: 1, level: 3, exp: 42, nextLevelExp: 90, satiety: 72, mood: 84, visualStatus: 'energetic'),
-      self: const PartnerSummary(userId: 1, nickname: '小橘同学', coins: 125, todayFocusMinutes: 25, todayFeedCount: 1, isFocusingNow: false),
-      partner: const PartnerSummary(userId: 2, nickname: '阿丸', coins: 95, todayFocusMinutes: 50, todayFeedCount: 2, isFocusingNow: true),
+      cat: const CatState(
+        id: 1,
+        name: '团子',
+        breed: 'orange',
+        stage: 1,
+        level: 3,
+        exp: 42,
+        nextLevelExp: 90,
+        satiety: 72,
+        mood: 84,
+        visualStatus: 'energetic',
+      ),
+      self: const PartnerSummary(
+        userId: 1,
+        nickname: '小橘同学',
+        coins: 125,
+        todayFocusMinutes: 25,
+        todayFeedCount: 1,
+        isFocusingNow: false,
+      ),
+      partner: const PartnerSummary(
+        userId: 2,
+        nickname: '阿丸',
+        coins: 95,
+        todayFocusMinutes: 50,
+        todayFeedCount: 2,
+        isFocusingNow: true,
+      ),
       shopCatalog: catalog,
       inventory: const [
-        InventoryItem(itemId: 'staple_basic', itemName: '营养猫粮', category: 'staple', quantity: 3, isEquipped: false),
-        InventoryItem(itemId: 'snack_fish', itemName: '冻干小鱼干', category: 'snack', quantity: 1, isEquipped: false),
-        InventoryItem(itemId: 'decor_sunflower_bed', itemName: '太阳花猫窝', category: 'decor', quantity: 1, isEquipped: true, purchasedByName: '阿丸'),
+        InventoryItem(
+          itemId: 'staple_basic',
+          itemName: '营养猫粮',
+          category: 'staple',
+          quantity: 3,
+          isEquipped: false,
+        ),
+        InventoryItem(
+          itemId: 'snack_fish',
+          itemName: '冻干小鱼干',
+          category: 'snack',
+          quantity: 1,
+          isEquipped: false,
+        ),
+        InventoryItem(
+          itemId: 'decor_sunflower_bed',
+          itemName: '太阳花猫窝',
+          category: 'decor',
+          quantity: 1,
+          isEquipped: true,
+          purchasedByName: '阿丸',
+        ),
       ],
       feedLogs: const [
-        FeedingLogEntry(fedByName: '阿丸', itemName: '营养猫粮', note: '刚留了一碗小鱼干，加油！', timeLabel: '14:20'),
+        FeedingLogEntry(
+          fedByName: '阿丸',
+          itemName: '营养猫粮',
+          note: '刚留了一碗小鱼干，加油！',
+          timeLabel: '14:20',
+        ),
       ],
       inviteCode: 'MEOW01',
       isPaired: true,
-      lightingMode: DateTime.now().hour >= 19 || DateTime.now().hour < 6 ? RoomLightingMode.night : RoomLightingMode.day,
+      lightingMode: DateTime.now().hour >= 19 || DateTime.now().hour < 6
+          ? RoomLightingMode.night
+          : RoomLightingMode.day,
       daysTogether: 12,
       totalDualSyncs: 7,
     );
@@ -296,6 +446,10 @@ class AppController extends StateNotifier<AppViewState> {
 
   Future<void> restoreSession() async {
     final saved = storage.load();
+    if (saved.secureAccount) {
+      await _restoreSecureAccount(saved);
+      return;
+    }
     final savedUrl = saved.serverUrl;
     final savedNick = saved.nickname?.trim() ?? '';
     if (!saved.isOnline || savedUrl == null || savedNick.isEmpty) return;
@@ -365,6 +519,11 @@ class AppController extends StateNotifier<AppViewState> {
     required String serverUrl,
     required String nickname,
   }) async {
+    if (storage.load().secureAccount ||
+        state.secureAccount ||
+        apiClient.accountSession != null) {
+      return '此设备已经选择安全账号，请使用 HTTPS 安全登录。';
+    }
     final trimmedNick = nickname.trim();
     if (trimmedNick.isEmpty) {
       return '请输入昵称后再连接';
@@ -415,19 +574,221 @@ class AppController extends StateNotifier<AppViewState> {
     }
   }
 
+  /// Server identity is persisted separately from credentials. Reusing an
+  /// address whose server ID changed requires explicit reconfiguration.
+  Future<SecureAccountApi> _connectSecure(String raw) async {
+    final normalized = secureAccountBase(raw).toString();
+    final saved = storage.load();
+    final expected = saved.secureAccount && saved.serverUrl == normalized
+        ? saved.secureServerId
+        : null;
+    return secureConnector(normalized, expectedServerId: expected);
+  }
+
+  Future<AccountEnrollment> enrollSecureAccount({
+    required String serverUrl,
+    required String login,
+    required String password,
+    required String code,
+    required bool recover,
+  }) async {
+    if (state.isOnline) throw const AccountFailure('session_expired');
+    final api = await _connectSecure(serverUrl);
+    return recover
+        ? api.recover(login, password, code)
+        : api.claim(login, password, code);
+  }
+
+  Future<String> connectSecureAccount({
+    required String serverUrl,
+    required String login,
+    required String password,
+  }) async {
+    if (state.isOnline) return '请先退出当前连接，再登录其他账号。';
+    final epoch = ++_connectionEpoch;
+    try {
+      final api = await _connectSecure(serverUrl);
+      if (_disposed || epoch != _connectionEpoch) return '登录操作已取消';
+      final session = await api.login(login, password);
+      return await _enterSecureSession(api, session, epoch);
+    } catch (e) {
+      return e is AccountFailure ? e.message : '暂时无法安全登录，请稍后重试。';
+    }
+  }
+
+  Future<void> _restoreSecureAccount(PersistedSession saved) async {
+    if (!saved.isOnline) return;
+    final epoch = ++_connectionEpoch;
+    try {
+      var session = await accountVault.read();
+      if (session == null ||
+          session.baseUrl != saved.serverUrl ||
+          session.serverId != saved.secureServerId ||
+          session.userId != saved.userId) {
+        throw const AccountFailure('session_expired');
+      }
+      final api = await secureConnector(
+        session.baseUrl,
+        expectedServerId: session.serverId,
+      );
+      if (_disposed || epoch != _connectionEpoch) return;
+      if (!session.accessExpiresAt.isAfter(
+        DateTime.now().toUtc().add(const Duration(seconds: 30)),
+      )) {
+        session = await api.refresh(session);
+      }
+      await _enterSecureSession(api, session, epoch);
+    } catch (e) {
+      if (!_disposed && epoch == _connectionEpoch) {
+        _secureOffline(e is AccountFailure ? e.message : '安全连接暂不可用，请重试。');
+      }
+    }
+  }
+
+  Future<String> _enterSecureSession(
+    SecureAccountApi api,
+    SecureAccountSession session,
+    int epoch,
+  ) async {
+    final user = await api.me(session);
+    if (_disposed || epoch != _connectionEpoch) return '登录操作已取消';
+    final nickname = user['nickname'] as String? ?? session.login;
+    // Write the non-secret mode marker first. A crash cannot fall back to legacy
+    // nickname credentials; mismatched vault/marker requires manual re-login.
+    await storage.saveConnection(
+      serverUrl: session.baseUrl,
+      nickname: nickname,
+      userId: session.userId,
+      isOnline: true,
+      secureAccount: true,
+      secureServerId: session.serverId,
+    );
+    if (_disposed || epoch != _connectionEpoch) return '登录操作已取消';
+    await accountVault.write(session);
+    if (_disposed || epoch != _connectionEpoch) return '登录操作已取消';
+    _secureApi = api;
+    apiClient.bindAccount(
+      session,
+      refresh: (current) async {
+        final refreshed = await api.refresh(current);
+        if (_disposed || epoch != _connectionEpoch)
+          throw const AccountFailure('different_server');
+        await accountVault.write(refreshed);
+        if (_disposed || epoch != _connectionEpoch)
+          throw const AccountFailure('different_server');
+        return refreshed;
+      },
+      onInvalid: () {
+        if (!_disposed && epoch == _connectionEpoch) {
+          _secureOffline('安全会话已失效，请重新登录。');
+        }
+      },
+    );
+    final self = _enterOnlineUser(user, fallbackNickname: nickname);
+    state = state.copyWith(secureAccount: true);
+    final synced = await syncFromServer();
+    if (_disposed || epoch != _connectionEpoch) return '登录操作已取消';
+    if (synced) _startRealtimeStream();
+    return '已安全登录（${self.nickname} #${self.userId}）';
+  }
+
+  void _secureOffline(String notice) {
+    _connectionEpoch++;
+    _sseSub?.cancel();
+    _sseReconnectTimer?.cancel();
+    apiClient.clearAccount();
+    _secureApi = null;
+    final saved = storage.load();
+    state = _initialDemoState().copyWith(
+      serverUrl: saved.serverUrl ?? state.serverUrl,
+      secureAccount: true,
+      lastRealtimeNotice: notice,
+      showWelcomeGuide: state.showWelcomeGuide,
+    );
+    // Keep account identity and pending local work. The encrypted vault is
+    // retained on temporary failures; only explicit logout clears it.
+  }
+
+  Future<AccountEnrollment> changeSecurePassword(
+    String oldPassword,
+    String newPassword,
+  ) async {
+    final session = apiClient.accountSession;
+    final api = _secureApi;
+    if (session == null || api == null)
+      throw const AccountFailure('session_expired');
+    final epoch = _connectionEpoch;
+    final enrollment = await api.changePassword(
+      session,
+      oldPassword,
+      newPassword,
+    );
+    if (!_disposed && epoch == _connectionEpoch) {
+      String notice = '密码已更新，请重新安全登录。';
+      try {
+        await accountVault.clear();
+        await storage.setOfflineDemo();
+      } catch (_) {
+        notice = '密码已更新，但本机凭据未能完整清除。请重新登录。';
+      }
+      if (!_disposed && epoch == _connectionEpoch) _secureOffline(notice);
+    }
+    // Always show the newly generated recovery code even if local cleanup failed.
+    return enrollment;
+  }
+
+  Future<String> signOutSecureAccount() async {
+    final session = apiClient.accountSession;
+    final api = _secureApi;
+    final epoch = ++_connectionEpoch;
+    _sseSub?.cancel();
+    _sseReconnectTimer?.cancel();
+    apiClient.clearAccount();
+    _secureApi = null;
+    bool revoked = false;
+    if (session != null && api != null) {
+      try {
+        final valid =
+            session.accessExpiresAt.isAfter(
+              DateTime.now().toUtc().add(const Duration(seconds: 5)),
+            )
+            ? session
+            : await api.refresh(session);
+        await api.logout(valid);
+        revoked = true;
+      } catch (_) {}
+    }
+    if (_disposed || epoch != _connectionEpoch) return '退出操作已取消';
+    try {
+      await accountVault.clear();
+      await storage.setOfflineDemo();
+    } catch (_) {
+      if (!_disposed && epoch == _connectionEpoch)
+        _secureOffline('本机登录凭据未能清除，请重试。');
+      return '本机登录凭据未能清除，请重试。';
+    }
+    if (!_disposed && epoch == _connectionEpoch)
+      _secureOffline(revoked ? '已退出账号，当前为本地演示。' : '已清除本机登录；服务端会话未确认撤销。');
+    return revoked ? '已退出安全账号' : '已清除本机登录，未确认服务端退出。';
+  }
+
   Future<bool> syncFromServer() async {
     if (!state.isOnline || apiClient.currentUserId == null) return false;
+    final scope = focusRunScope;
     try {
       final results = await Future.wait([
         apiClient.fetchDashboard(),
         apiClient.fetchShop(),
       ]);
+      if (_disposed || scope != focusRunScope) return false;
       final dash = results[0];
       final shop = results[1];
       _applyDashboardAndShop(dash, shop);
       return true;
     } catch (e) {
-      if (ApiClient.isNotPairedError(e)) {
+      if (!_disposed &&
+          scope == focusRunScope &&
+          ApiClient.isNotPairedError(e)) {
         await _resetToUnpairedFromServer();
       }
       return false;
@@ -435,11 +796,13 @@ class AppController extends StateNotifier<AppViewState> {
   }
 
   Future<void> _resetToUnpairedFromServer() async {
+    final scope = focusRunScope;
     try {
       final results = await Future.wait([
         apiClient.fetchMe(),
         apiClient.fetchShop(),
       ]);
+      if (_disposed || scope != focusRunScope) return;
       final userMap = results[0]['user'] as Map<String, dynamic>?;
       final shop = results[1];
       final itemsRaw = (shop['items'] as List?) ?? const [];
@@ -536,8 +899,10 @@ class AppController extends StateNotifier<AppViewState> {
       inviteCode: coupleMap?['invite_code'] as String? ?? state.inviteCode,
       isPaired: coupleStatus == 'active' || coupleStatus == 'cooling',
       unbindCooling: coupleStatus == 'cooling',
-      daysTogether: (dash['days_together'] as num?)?.toInt() ?? state.daysTogether,
-      totalDualSyncs: (dash['total_dual_syncs'] as num?)?.toInt() ?? state.totalDualSyncs,
+      daysTogether:
+          (dash['days_together'] as num?)?.toInt() ?? state.daysTogether,
+      totalDualSyncs:
+          (dash['total_dual_syncs'] as num?)?.toInt() ?? state.totalDualSyncs,
     );
   }
 
@@ -546,9 +911,10 @@ class AppController extends StateNotifier<AppViewState> {
     _sseReconnectTimer?.cancel();
     if (_disposed || !state.isOnline || apiClient.currentUserId == null) return;
 
+    final scope = focusRunScope;
     _sseSub = apiClient.connectRealtimeStream().listen(
       (event) async {
-        if (_disposed) return;
+        if (_disposed || scope != focusRunScope) return;
         switch (event.type) {
           case 'couple_paired':
             state = state.copyWith(lastRealtimeNotice: '搭档已通过邀请码加入你们的小屋！');
@@ -562,7 +928,9 @@ class AppController extends StateNotifier<AppViewState> {
             state = state.copyWith(lastRealtimeNotice: 'TA 轻轻戳了戳你，喊你一起专注喂猫');
             break;
           case 'partner_focus_started':
-            state = state.copyWith(lastRealtimeNotice: 'TA 正在专注中，现在一起开始可享 1.5 倍金币');
+            state = state.copyWith(
+              lastRealtimeNotice: 'TA 正在专注中，现在一起开始可享 1.5 倍金币',
+            );
             await syncFromServer();
             break;
           case 'partner_focus_finished':
@@ -579,8 +947,12 @@ class AppController extends StateNotifier<AppViewState> {
             break;
         }
       },
-      onError: (_) => _scheduleSseReconnect(),
-      onDone: _scheduleSseReconnect,
+      onError: (_) {
+        if (scope == focusRunScope) _scheduleSseReconnect();
+      },
+      onDone: () {
+        if (scope == focusRunScope) _scheduleSseReconnect();
+      },
       cancelOnError: true,
     );
   }
@@ -588,15 +960,21 @@ class AppController extends StateNotifier<AppViewState> {
   void _scheduleSseReconnect() {
     if (_disposed || !state.isOnline) return;
     _sseReconnectTimer?.cancel();
-    _sseReconnectTimer = Timer(const Duration(seconds: 4), _startRealtimeStream);
+    _sseReconnectTimer = Timer(
+      const Duration(seconds: 4),
+      _startRealtimeStream,
+    );
   }
 
   void disconnectToDemo() {
+    if (state.secureAccount || apiClient.accountSession != null) {
+      unawaited(signOutSecureAccount());
+      return;
+    }
     _connectionEpoch++;
     _sseSub?.cancel();
     _sseReconnectTimer?.cancel();
-    apiClient.currentUserId = null;
-    apiClient.authToken = null;
+    apiClient.clearAccount();
     unawaited(storage.setOfflineDemo());
     final demo = _initialDemoState();
     final saved = storage.load();
@@ -605,8 +983,8 @@ class AppController extends StateNotifier<AppViewState> {
         : apiClient.baseUrl;
     final preservedNick =
         (saved.nickname != null && saved.nickname!.trim().isNotEmpty)
-            ? saved.nickname!.trim()
-            : demo.self.nickname;
+        ? saved.nickname!.trim()
+        : demo.self.nickname;
     state = demo.copyWith(
       serverUrl: preservedUrl,
       self: _withNickname(demo.self, preservedNick),
@@ -627,9 +1005,7 @@ class AppController extends StateNotifier<AppViewState> {
         if (catMap != null) {
           state = state.copyWith(cat: CatState.fromJson(catMap));
         }
-        return moodAdded > 0
-            ? '摸摸头成功，心情 +$moodAdded'
-            : '今天已经摸过3次啦，猫猫舒服得直呼噜';
+        return moodAdded > 0 ? '摸摸头成功，心情 +$moodAdded' : '今天已经摸过3次啦，猫猫舒服得直呼噜';
       } catch (e) {
         return ApiClient.describeError(e);
       } finally {
@@ -670,29 +1046,65 @@ class AppController extends StateNotifier<AppViewState> {
     }
     final shopItem = state.shopCatalog.firstWhere((e) => e.id == itemId);
     final updatedInv = [...state.inventory];
-    updatedInv[invIdx] = updatedInv[invIdx].copyWith(quantity: updatedInv[invIdx].quantity - 1);
+    updatedInv[invIdx] = updatedInv[invIdx].copyWith(
+      quantity: updatedInv[invIdx].quantity - 1,
+    );
 
-    final expBonus = state.cat.mood >= 80 ? (shopItem.expDelta * 12) ~/ 10 : shopItem.expDelta;
+    final expBonus = state.cat.mood >= 80
+        ? (shopItem.expDelta * 12) ~/ 10
+        : shopItem.expDelta;
     var level = state.cat.level;
     var exp = state.cat.exp + expBonus;
     while (exp >= level * 30) {
       exp -= level * 30;
       level++;
     }
-    final stage = level >= 31 ? 4 : level >= 16 ? 3 : level >= 6 ? 2 : 1;
-    final nextSatiety = (state.cat.satiety + shopItem.satietyDelta).clamp(0, 100);
+    final stage = level >= 31
+        ? 4
+        : level >= 16
+        ? 3
+        : level >= 6
+        ? 2
+        : 1;
+    final nextSatiety = (state.cat.satiety + shopItem.satietyDelta).clamp(
+      0,
+      100,
+    );
     final nextMood = (state.cat.mood + shopItem.moodDelta).clamp(0, 100);
-    final visualStatus = nextSatiety <= 0 ? 'hiding_box' : nextSatiety <= 20 ? 'hungry_alert' : nextSatiety < 60 ? 'peckish' : 'energetic';
+    final visualStatus = nextSatiety <= 0
+        ? 'hiding_box'
+        : nextSatiety <= 20
+        ? 'hungry_alert'
+        : nextSatiety < 60
+        ? 'peckish'
+        : 'energetic';
 
     final now = DateTime.now();
-    final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final timeStr =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final trimmed = note.trim().isEmpty ? '乖乖吃饭长高高' : note.trim();
 
     state = state.copyWith(
-      cat: state.cat.copyWith(level: level, stage: stage, exp: exp, nextLevelExp: level * 30, satiety: nextSatiety, mood: nextMood, visualStatus: visualStatus),
+      cat: state.cat.copyWith(
+        level: level,
+        stage: stage,
+        exp: exp,
+        nextLevelExp: level * 30,
+        satiety: nextSatiety,
+        mood: nextMood,
+        visualStatus: visualStatus,
+      ),
       self: state.self.copyWith(todayFeedCount: state.self.todayFeedCount + 1),
       inventory: updatedInv,
-      feedLogs: [FeedingLogEntry(fedByName: state.self.nickname, itemName: shopItem.name, note: trimmed, timeLabel: timeStr), ...state.feedLogs],
+      feedLogs: [
+        FeedingLogEntry(
+          fedByName: state.self.nickname,
+          itemName: shopItem.name,
+          note: trimmed,
+          timeLabel: timeStr,
+        ),
+        ...state.feedLogs,
+      ],
     );
     return '投喂${shopItem.name}成功！经验 +$expBonus';
   }
@@ -704,7 +1116,16 @@ class AppController extends StateNotifier<AppViewState> {
         await syncFromServer();
         final item = state.shopCatalog.firstWhere(
           (e) => e.id == itemId,
-          orElse: () => ShopItem(id: itemId, category: 'staple', name: itemId, description: '', price: 0, satietyDelta: 0, expDelta: 0, moodDelta: 0),
+          orElse: () => ShopItem(
+            id: itemId,
+            category: 'staple',
+            name: itemId,
+            description: '',
+            price: 0,
+            satietyDelta: 0,
+            expDelta: 0,
+            moodDelta: 0,
+          ),
         );
         return '已购买 ${item.name}';
       } catch (e) {
@@ -719,12 +1140,27 @@ class AppController extends StateNotifier<AppViewState> {
     final updatedInv = [...state.inventory];
     final idx = updatedInv.indexWhere((e) => e.itemId == itemId);
     if (idx >= 0) {
-      if (item.category == 'decor' || item.category == 'toy') return '这项小屋物品已经拥有了';
-      updatedInv[idx] = updatedInv[idx].copyWith(quantity: updatedInv[idx].quantity + 1);
+      if (item.category == 'decor' || item.category == 'toy')
+        return '这项小屋物品已经拥有了';
+      updatedInv[idx] = updatedInv[idx].copyWith(
+        quantity: updatedInv[idx].quantity + 1,
+      );
     } else {
-      updatedInv.add(InventoryItem(itemId: item.id, itemName: item.name, category: item.category, quantity: 1, isEquipped: item.category == 'decor' || item.category == 'toy', purchasedByName: state.self.nickname));
+      updatedInv.add(
+        InventoryItem(
+          itemId: item.id,
+          itemName: item.name,
+          category: item.category,
+          quantity: 1,
+          isEquipped: item.category == 'decor' || item.category == 'toy',
+          purchasedByName: state.self.nickname,
+        ),
+      );
     }
-    state = state.copyWith(self: state.self.copyWith(coins: state.self.coins - item.price), inventory: updatedInv);
+    state = state.copyWith(
+      self: state.self.copyWith(coins: state.self.coins - item.price),
+      inventory: updatedInv,
+    );
     return '已购买 ${item.name}';
   }
 
@@ -741,10 +1177,13 @@ class AppController extends StateNotifier<AppViewState> {
     }
 
     final updatedInv = state.inventory
-        .map((e) => (e.itemId == itemId &&
-                (e.category == 'decor' || e.category == 'toy'))
-            ? e.copyWith(isEquipped: !e.isEquipped)
-            : e)
+        .map(
+          (e) =>
+              (e.itemId == itemId &&
+                  (e.category == 'decor' || e.category == 'toy'))
+              ? e.copyWith(isEquipped: !e.isEquipped)
+              : e,
+        )
         .toList();
     state = state.copyWith(inventory: updatedInv);
     return null;
@@ -787,7 +1226,9 @@ class AppController extends StateNotifier<AppViewState> {
     } catch (_) {
       // Ignore abort network error on client teardown
     } finally {
-      if (!_disposed && focusRunScope == scope && state.activeFocusSessionId == sid) {
+      if (!_disposed &&
+          focusRunScope == scope &&
+          state.activeFocusSessionId == sid) {
         state = state.copyWith(clearActiveFocusSession: true);
       }
     }
@@ -809,15 +1250,20 @@ class AppController extends StateNotifier<AppViewState> {
     final account = state.self.userId;
     final token = apiClient.authToken;
     final url = apiClient.baseUrl;
-    if (token == null || token.isEmpty ||
-        apiClient.currentUserId != account || state.serverUrl != url) {
+    if (token == null ||
+        token.isEmpty ||
+        apiClient.currentUserId != account ||
+        state.serverUrl != url) {
       throw StateError('Login required');
     }
     final response = await apiClient.fetchFocusWeek();
     // Prevent a slow response from an old server/account being shown after
     // the user switches connection or signs out while the report is loading.
-    if (_disposed || epoch != _connectionEpoch || !state.isOnline ||
-        state.self.userId != account || apiClient.authToken != token ||
+    if (_disposed ||
+        epoch != _connectionEpoch ||
+        !state.isOnline ||
+        state.self.userId != account ||
+        apiClient.authToken != token ||
         apiClient.baseUrl != url) {
       throw StateError('Connection changed');
     }
@@ -872,19 +1318,29 @@ class AppController extends StateNotifier<AppViewState> {
     final earned = dualSync ? (minutes * 3) ~/ 2 : minutes;
     final drain = (minutes * 12) ~/ 25;
     final nextSatiety = (state.cat.satiety - drain).clamp(0, 100);
-    final visualStatus = nextSatiety <= 0 ? 'hiding_box' : nextSatiety <= 20 ? 'hungry_alert' : nextSatiety < 60 ? 'peckish' : 'energetic';
+    final visualStatus = nextSatiety <= 0
+        ? 'hiding_box'
+        : nextSatiety <= 20
+        ? 'hungry_alert'
+        : nextSatiety < 60
+        ? 'peckish'
+        : 'energetic';
     state = state.copyWith(
-      self: state.self.copyWith(coins: state.self.coins + earned, todayFocusMinutes: state.self.todayFocusMinutes + minutes),
+      self: state.self.copyWith(
+        coins: state.self.coins + earned,
+        todayFocusMinutes: state.self.todayFocusMinutes + minutes,
+      ),
       cat: state.cat.copyWith(satiety: nextSatiety, visualStatus: visualStatus),
-      totalDualSyncs: dualSync ? state.totalDualSyncs + 1 : state.totalDualSyncs,
+      totalDualSyncs: dualSync
+          ? state.totalDualSyncs + 1
+          : state.totalDualSyncs,
     );
     String? historyWarning;
     if (recordLocalHistory && minutes > 0) {
       try {
         final now = DateTime.now();
-        final week = _loadLocalFocusWeek(now).addLocalCompletion(
-          endedAt: now, minutes: minutes, coins: earned,
-        );
+        final week = _loadLocalFocusWeek(now)
+            .addLocalCompletion(endedAt: now, minutes: minutes, coins: earned);
         await storage.saveLocalFocusWeek(jsonEncode(week.toJson()));
       } catch (_) {
         historyWarning = '本次奖励已到账，但本机专注记录保存失败';
@@ -979,7 +1435,18 @@ class AppController extends StateNotifier<AppViewState> {
     }
 
     state = state.copyWith(
-      cat: CatState(id: state.cat.id, name: catName, breed: breed, stage: 1, level: 1, exp: 0, nextLevelExp: 30, satiety: 80, mood: 80, visualStatus: 'energetic'),
+      cat: CatState(
+        id: state.cat.id,
+        name: catName,
+        breed: breed,
+        stage: 1,
+        level: 1,
+        exp: 0,
+        nextLevelExp: 30,
+        satiety: 80,
+        mood: 80,
+        visualStatus: 'energetic',
+      ),
       isPaired: false,
     );
     return '已发起领养，分享配对码 ${state.inviteCode} 给另一半吧';
@@ -1017,9 +1484,17 @@ final sessionStorageProvider = Provider<SessionStorage>(
   (ref) => InMemorySessionStorage(),
 );
 
-final appControllerProvider = StateNotifierProvider<AppController, AppViewState>(
-  (ref) => AppController(storage: ref.watch(sessionStorageProvider)),
+final accountVaultProvider = Provider<AccountVault>(
+  (ref) => InMemoryAccountVault(),
 );
+
+final appControllerProvider =
+    StateNotifierProvider<AppController, AppViewState>(
+      (ref) => AppController(
+        storage: ref.watch(sessionStorageProvider),
+        accountVault: ref.watch(accountVaultProvider),
+      ),
+    );
 
 const minFocusMinutes = 10;
 const maxFocusMinutes = 120;
@@ -1061,8 +1536,8 @@ class FocusTimerState {
 
 class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   FocusTimerNotifier({SoundService? soundService})
-      : _sound = soundService ?? AudioplayersSoundService(),
-        super(const FocusTimerState());
+    : _sound = soundService ?? AudioplayersSoundService(),
+      super(const FocusTimerState());
 
   final SoundService _sound;
   Timer? _timer;
@@ -1070,11 +1545,16 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   void Function()? _onComplete;
 
   void selectPreset(int minutes) {
-    if (state.isRunning || state.isStarting ||
-        minutes < minFocusMinutes || minutes > maxFocusMinutes) {
+    if (state.isRunning ||
+        state.isStarting ||
+        minutes < minFocusMinutes ||
+        minutes > maxFocusMinutes) {
       return;
     }
-    state = state.copyWith(targetMinutes: minutes, remainingSeconds: minutes * 60);
+    state = state.copyWith(
+      targetMinutes: minutes,
+      remainingSeconds: minutes * 60,
+    );
   }
 
   void selectTag(String tag) => state = state.copyWith(selectedTag: tag);
@@ -1086,7 +1566,8 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     }
   }
 
-  void setStarting(bool starting) => state = state.copyWith(isStarting: starting);
+  void setStarting(bool starting) =>
+      state = state.copyWith(isStarting: starting);
 
   void start(void Function() onComplete) {
     _timer?.cancel();
@@ -1149,6 +1630,8 @@ final soundServiceProvider = Provider<SoundService>((ref) {
   return svc;
 });
 
-final focusTimerProvider = StateNotifierProvider<FocusTimerNotifier, FocusTimerState>(
-  (ref) => FocusTimerNotifier(soundService: ref.watch(soundServiceProvider)),
-);
+final focusTimerProvider =
+    StateNotifierProvider<FocusTimerNotifier, FocusTimerState>(
+      (ref) =>
+          FocusTimerNotifier(soundService: ref.watch(soundServiceProvider)),
+    );

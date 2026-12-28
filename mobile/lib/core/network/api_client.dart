@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../account/secure_account_api.dart';
+
 class SseEvent {
   const SseEvent({required this.type, required this.data});
   final String type;
@@ -11,21 +13,185 @@ class SseEvent {
 
 class ApiClient {
   ApiClient({String baseUrl = 'http://localhost:8080/api/v1'})
-      : dio = Dio(
-          BaseOptions(
-            baseUrl: normalizeBaseUrl(baseUrl),
-            connectTimeout: const Duration(seconds: 4),
-            receiveTimeout: const Duration(seconds: 8),
-          ),
-        );
+    : dio = Dio(
+        BaseOptions(
+          baseUrl: normalizeBaseUrl(baseUrl),
+          connectTimeout: const Duration(seconds: 4),
+          receiveTimeout: const Duration(seconds: 8),
+        ),
+      ) {
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: _guardAccountRequest,
+        onResponse: (response, handler) {
+          final generation =
+              response.requestOptions.extra['_account_generation'];
+          if (generation != null && generation != _accountGeneration) {
+            handler.reject(
+              DioException(
+                requestOptions: response.requestOptions,
+                error: const AccountFailure('different_server'),
+              ),
+            );
+          } else {
+            handler.next(response);
+          }
+        },
+        onError: (error, handler) {
+          final generation = error.requestOptions.extra['_account_generation'];
+          if (generation != null &&
+              generation == _accountGeneration &&
+              error.response?.statusCode == 401) {
+            _onAccountInvalid?.call();
+          }
+          // Business mutations are never automatically replayed after a 401.
+          handler.next(error);
+        },
+      ),
+    );
+  }
 
   final Dio dio;
+  SecureAccountSession? _account;
+  String? _previousAccountAccessToken;
+  Future<SecureAccountSession>? _refreshInFlight;
+  Future<SecureAccountSession> Function(SecureAccountSession)? _refreshAccount;
+  void Function()? _onAccountInvalid;
+  int _accountGeneration = 0;
+
+  SecureAccountSession? get accountSession => _account;
+
+  void bindAccount(
+    SecureAccountSession session, {
+    required Future<SecureAccountSession> Function(SecureAccountSession)
+    refresh,
+    required void Function() onInvalid,
+  }) {
+    _accountGeneration++;
+    _account = session;
+    _previousAccountAccessToken = null;
+    _refreshInFlight = null;
+    _refreshAccount = refresh;
+    _onAccountInvalid = onInvalid;
+    dio.options.baseUrl = session.baseUrl;
+    authToken = session.accessToken;
+    currentUserId = session.userId;
+  }
+
+  void clearAccount() {
+    _accountGeneration++;
+    _account = null;
+    _previousAccountAccessToken = null;
+    _refreshInFlight = null;
+    _refreshAccount = null;
+    _onAccountInvalid = null;
+    authToken = null;
+    currentUserId = null;
+  }
+
+  Future<SecureAccountSession> _freshAccount(
+    SecureAccountSession original,
+    int generation,
+  ) async {
+    if (original.accessExpiresAt.isAfter(
+      DateTime.now().toUtc().add(const Duration(seconds: 30)),
+    )) {
+      return original;
+    }
+    final refresh = _refreshAccount;
+    if (refresh == null) throw const AccountFailure('session_expired');
+    final task = _refreshInFlight ??= refresh(original);
+    try {
+      final result = await task;
+      if (generation != _accountGeneration ||
+          !result.sameAccount(original) ||
+          result.sessionId != original.sessionId) {
+        throw const AccountFailure('different_server');
+      }
+      if (_account?.accessToken != result.accessToken) {
+        _previousAccountAccessToken = original.accessToken;
+      }
+      _account = result;
+      authToken = result.accessToken;
+      return result;
+    } finally {
+      if (identical(_refreshInFlight, task)) _refreshInFlight = null;
+    }
+  }
+
+  Future<void> _guardAccountRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    final original = _account;
+    options.extra['_account_generation'] = _accountGeneration;
+    final header = options.headers['Authorization']?.toString();
+    if (original == null) {
+      // A queued request from a detached secure session must not escape via
+      // the legacy client. Legacy tokens are a different format.
+      if (header != null &&
+          RegExp(r'^Bearer [a-zA-Z0-9_-]{43}$').hasMatch(header)) {
+        handler.reject(
+          DioException(
+            requestOptions: options,
+            error: const AccountFailure('session_expired'),
+          ),
+        );
+        return;
+      }
+      handler.next(options);
+      return;
+    }
+    final generation = _accountGeneration;
+    options.extra['_account_generation'] = generation;
+    try {
+      final expected = Uri.parse(original.baseUrl);
+      final target = options.uri;
+      if (target.scheme != 'https' ||
+          target.origin != expected.origin ||
+          target.userInfo.isNotEmpty ||
+          !target.path.startsWith('${expected.path}/') ||
+          (header != 'Bearer ${original.accessToken}' &&
+              (_previousAccountAccessToken == null ||
+                  header != 'Bearer ${_previousAccountAccessToken!}'))) {
+        throw const AccountFailure('different_server');
+      }
+      final fresh = await _freshAccount(original, generation);
+      if (generation != _accountGeneration)
+        throw const AccountFailure('different_server');
+      options.headers['Authorization'] = 'Bearer ${fresh.accessToken}';
+      options.followRedirects = false;
+      options.maxRedirects = 0;
+      handler.next(options);
+    } catch (error) {
+      if (generation == _accountGeneration &&
+          error is AccountFailure &&
+          (error.code == 'session_expired' ||
+              error.code == 'invalid_credentials_or_invitation' ||
+              error.code == 'vault_unavailable')) {
+        _onAccountInvalid?.call();
+      }
+      handler.reject(
+        DioException(
+          requestOptions: options,
+          error: error is AccountFailure
+              ? error
+              : const AccountFailure('connection_failed'),
+        ),
+      );
+    }
+  }
+
   int? currentUserId;
   String? authToken;
 
   String get baseUrl => dio.options.baseUrl;
 
   void updateBaseUrl(String baseUrl) {
+    if (_account != null && normalizeBaseUrl(baseUrl) != _account!.baseUrl) {
+      throw const AccountFailure('different_server');
+    }
+    if (dio.options.baseUrl != normalizeBaseUrl(baseUrl)) _accountGeneration++;
     dio.options.baseUrl = normalizeBaseUrl(baseUrl);
   }
 
@@ -44,11 +210,11 @@ class ApiClient {
   }
 
   Options _authOptions({Duration? receiveTimeout}) => Options(
-        receiveTimeout: receiveTimeout,
-        headers: authToken != null && authToken!.isNotEmpty
-            ? {'Authorization': 'Bearer $authToken'}
-            : null,
-      );
+    receiveTimeout: receiveTimeout,
+    headers: authToken != null && authToken!.isNotEmpty
+        ? {'Authorization': 'Bearer $authToken'}
+        : null,
+  );
 
   static bool isNotPairedError(Object error) {
     if (error is! DioException) return false;
@@ -61,7 +227,10 @@ class ApiClient {
   }
 
   static String describeError(Object error) {
+    if (error is AccountFailure) return error.message;
     if (error is DioException) {
+      if (error.error is AccountFailure)
+        return (error.error as AccountFailure).message;
       if (error.response?.statusCode == 401) {
         return '登录状态已失效，请重新连接登录';
       }
@@ -70,7 +239,8 @@ class ApiClient {
       }
       final data = error.response?.data;
       if (data is Map<String, dynamic>) {
-        if (data['message'] is String && (data['message'] as String).isNotEmpty) {
+        if (data['message'] is String &&
+            (data['message'] as String).isNotEmpty) {
           return data['message'] as String;
         }
         if (data['error'] is String && (data['error'] as String).isNotEmpty) {
@@ -236,11 +406,7 @@ class ApiClient {
   }) async {
     final res = await dio.post<Map<String, dynamic>>(
       '/focus/start',
-      data: {
-        'tag': tag,
-        'mode': mode,
-        'target_minutes': targetMinutes,
-      },
+      data: {'tag': tag, 'mode': mode, 'target_minutes': targetMinutes},
       options: _authOptions(),
     );
     return res.data ?? {};
@@ -280,7 +446,10 @@ class ApiClient {
     return res.data ?? {};
   }
 
-  Future<Map<String, dynamic>> buyShopItem(String itemId, {int quantity = 1}) async {
+  Future<Map<String, dynamic>> buyShopItem(
+    String itemId, {
+    int quantity = 1,
+  }) async {
     final res = await dio.post<Map<String, dynamic>>(
       '/shop/buy',
       data: {'item_id': itemId, 'quantity': quantity},
