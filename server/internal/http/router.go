@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/wynxing/meow-focus/server/internal/account"
 	"github.com/wynxing/meow-focus/server/internal/httpx"
 	"github.com/wynxing/meow-focus/server/internal/modules/auth"
 	"github.com/wynxing/meow-focus/server/internal/modules/cat"
@@ -21,10 +22,28 @@ func NewRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecret
 }
 
 func NewRouterWithClock(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecret string, nowFn func() time.Time) http.Handler {
+	return buildRouter(logger, st, hub, jwtSecret, nowFn, nil, "")
+}
+
+// NewSecureRouter is intentionally separate. No legacy sign-in or JWT middleware
+// is installed in this mode; TLS is required even if an untrusted proxy claims HTTPS.
+func NewSecureRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, svc *account.Service, serverID string, nowFn func() time.Time) http.Handler {
+	if svc == nil || serverID == "" {
+		panic("secure router requires service and instance identity")
+	}
+	return buildRouter(logger, st, hub, "", nowFn, svc, serverID)
+}
+
+func buildRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecret string, nowFn func() time.Time, svc *account.Service, serverID string) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		out := map[string]string{"status": "ok", "auth_mode": "legacy"}
+		if svc != nil {
+			out["auth_mode"] = "account"
+			out["server_id"] = serverID
+		}
+		httpx.WriteJSON(w, http.StatusOK, out)
 	})
 
 	mux.HandleFunc("GET /api/v1/realtime/stream", func(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +66,22 @@ func NewRouterWithClock(logger *slog.Logger, st store.Store, hub *realtime.Hub, 
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
 
+		// Recheck both live account session and couple membership before every
+		// event, and periodically even when the stream is otherwise idle.
+		valid := func() bool {
+			if svc == nil {
+				return true
+			}
+			uid, _, e := svc.Authenticate(httpx.BearerToken(r))
+			current, paired := st.GetCoupleIDForUser(userID)
+			return e == nil && uid == userID && paired && current == coupleID
+		}
+		var heartbeat <-chan time.Time
+		if svc != nil {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			heartbeat = ticker.C
+		}
 		ch := hub.Subscribe(coupleID)
 		defer hub.Unsubscribe(coupleID, ch)
 		flusher.Flush()
@@ -55,25 +90,60 @@ func NewRouterWithClock(logger *slog.Logger, st store.Store, hub *realtime.Hub, 
 			select {
 			case <-r.Context().Done():
 				return
-			case evt := <-ch:
+			case <-heartbeat:
+				if !valid() {
+					return
+				}
+				if _, e := fmt.Fprint(w, ": keepalive\n\n"); e != nil {
+					return
+				}
+				flusher.Flush()
+			case evt, open := <-ch:
+				if !open || !valid() {
+					return
+				}
 				data, err := evt.MarshalJSONLine()
 				if err != nil {
 					continue
 				}
-				_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", evt.Type, data)
+				if _, e := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", evt.Type, data); e != nil {
+					return
+				}
 				flusher.Flush()
 			}
 		}
 	})
 
-	auth.RegisterRoutes(mux, st, jwtSecret)
+	if svc != nil {
+		auth.RegisterAccountRoutes(mux, st, svc, nowFn)
+	} else {
+		auth.RegisterRoutes(mux, st, jwtSecret)
+	}
 	couple.RegisterRoutes(mux, st, hub)
 	cat.RegisterRoutes(mux, st, hub)
 	focus.RegisterRoutes(mux, st, hub, nowFn)
 	shop.RegisterRoutes(mux, st)
 
 	logger.Info("http routes registered")
-	return withCORS(httpx.WithAuthContext(jwtSecret, mux))
+	if svc == nil {
+		return withCORS(httpx.WithAuthContext(jwtSecret, mux))
+	}
+	// Native clients send TLS and Bearer only. Don't trust forwarded headers
+	// or enable cross-origin browser access on this candidate.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.TLS == nil {
+			httpx.WriteJSON(w, http.StatusUpgradeRequired, map[string]string{"error": "https_required"})
+			return
+		}
+		if token := httpx.BearerToken(r); token != "" {
+			if uid, _, e := svc.Authenticate(token); e == nil {
+				r = httpx.WithVerifiedUser(r, uid)
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func withCORS(next http.Handler) http.Handler {

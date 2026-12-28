@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -306,4 +307,20 @@ func TestPasswordHashPolicy(t *testing.T) {
 	denied(t, e)
 	_, e = verifyHash(testPassword, "argon2id-v19-m9999999-t2-p1$invalid$invalid")
 	denied(t, e)
+}
+
+func TestMaintainedPasswordBlocklist(t *testing.T) {
+	st := store.NewMemoryStore()
+	_, e := NewWithBlocklist(st, nil, strings.NewReader("too small"))
+	denied(t, e)
+	var b strings.Builder
+	for i := 0; i < 101; i++ {
+		fmt.Fprintf(&b, "synthetic blocked passphrase %d\n", i)
+	}
+	svc, e := NewWithBlocklist(st, nil, strings.NewReader(b.String()))
+	failIf(t, e)
+	_, e = svc.hashPassword("synthetic blocked passphrase 55")
+	if !errors.Is(e, ErrPasswordPolicy) {
+		t.Fatalf("blocklist did not apply: %v", e)
+	}
 }

@@ -3,12 +3,14 @@
 package account
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -44,8 +46,9 @@ var commonPasswords = map[string]bool{
 var hashes = make(chan struct{}, 2)
 
 type Service struct {
-	store store.AccountStore
-	now   func() time.Time
+	store     store.AccountStore
+	now       func() time.Time
+	blocklist map[string]struct{}
 }
 
 func New(st store.AccountStore, clock func() time.Time) *Service {
@@ -196,7 +199,7 @@ func (s *Service) Claim(code, login, password string) (Enrollment, error) {
 	if e != nil {
 		return Enrollment{}, e
 	}
-	h, e := makeHash(password)
+	h, e := s.hashPassword(password)
 	if e != nil {
 		return Enrollment{}, e
 	}
@@ -318,7 +321,7 @@ func (s *Service) Recover(login, recovery, password string) (Enrollment, error) 
 	if e != nil {
 		return Enrollment{}, e
 	}
-	hash, e := makeHash(password)
+	hash, e := s.hashPassword(password)
 	if e != nil {
 		return Enrollment{}, e
 	}
@@ -360,7 +363,7 @@ func (s *Service) ChangePassword(access, login, oldPassword, newPassword string)
 	if !ok {
 		return Enrollment{}, ErrInvalidCredentials
 	}
-	hash, e := makeHash(newPassword)
+	hash, e := s.hashPassword(newPassword)
 	if e != nil {
 		return Enrollment{}, e
 	}
@@ -374,4 +377,40 @@ func (s *Service) ChangePassword(access, login, oldPassword, newPassword string)
 		return Enrollment{}, e
 	}
 	return Enrollment{UserID: uid, RecoveryCode: raw}, nil
+}
+
+// NewWithBlocklist loads an operator-provided, bounded, maintained password
+// denylist. A secure server must explicitly supply a real list; tests may use New.
+func NewWithBlocklist(st store.AccountStore, clock func() time.Time, reader io.Reader) (*Service, error) {
+	if reader == nil {
+		return nil, errors.New("password blocklist required")
+	}
+	s := New(st, clock)
+	s.blocklist = make(map[string]struct{})
+	scanner := bufio.NewScanner(io.LimitReader(reader, 16<<20+1))
+	scanner.Buffer(make([]byte, 4096), 8192)
+	var size int
+	for scanner.Scan() {
+		line := scanner.Text()
+		size += len(line) + 1
+		if size > 16<<20 {
+			return nil, errors.New("password blocklist too large")
+		}
+		if line != "" {
+			s.blocklist[strings.ToLower(line)] = struct{}{}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, errors.New("invalid password blocklist")
+	}
+	if len(s.blocklist) < 100 {
+		return nil, errors.New("password blocklist must contain at least 100 distinct entries")
+	}
+	return s, nil
+}
+func (s *Service) hashPassword(password string) (string, error) {
+	if _, denied := s.blocklist[strings.ToLower(password)]; denied {
+		return "", ErrPasswordPolicy
+	}
+	return makeHash(password)
 }
