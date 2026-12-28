@@ -42,6 +42,7 @@ func buildRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecr
 		if svc != nil {
 			out["auth_mode"] = "account"
 			out["server_id"] = serverID
+			out["shared_goal"] = "v1"
 		}
 		httpx.WriteJSON(w, http.StatusOK, out)
 	})
@@ -116,6 +117,7 @@ func buildRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecr
 
 	if svc != nil {
 		auth.RegisterAccountRoutes(mux, st, svc, nowFn)
+		registerSharedGoals(mux, st, svc, nowFn)
 	} else {
 		auth.RegisterRoutes(mux, st, jwtSecret)
 	}
