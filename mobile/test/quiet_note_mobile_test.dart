@@ -15,6 +15,7 @@ import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
 import 'package:meow_focus/core/providers/quiet_note_controller.dart';
 import 'package:meow_focus/core/storage/session_storage.dart';
+import 'package:meow_focus/core/widgets/paper_ui.dart';
 import 'package:meow_focus/features/couple/presentation/quiet_note_sheet.dart';
 
 import 'support/ui_test_harness.dart';
@@ -575,12 +576,25 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.enterText(field, '给你留个好心情🐱');
+      // Let onChanged rebuild the previously disabled send button before
+      // testing the actual gesture; scrollUntilVisible can return immediately
+      // when the already-laid-out target happens to be inside the viewport.
+      await _frame(tester);
       final submit = find.text('留下便签');
+      expect(tester.widget<TextField>(field).controller!.text, '给你留个好心情🐱');
+      final submitButton = find.ancestor(
+        of: submit,
+        matching: find.byType(PaperButton),
+      );
+      expect(tester.widget<PaperButton>(submitButton).onPressed, isNotNull);
       await tester.scrollUntilVisible(
         submit,
         80,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(submit);
+      await _frame(tester);
+      expect(submit.hitTestable(), findsOneWidget);
       await tester.tap(submit);
       await _frame(tester);
       expect(client.writes.last.action, QuietNoteAction.write);
