@@ -289,6 +289,9 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 		}
 		expired := cp.Status == "cooling" && cp.UnbindEffectiveAt != nil && !now.Before(*cp.UnbindEffectiveAt)
 		if immediate || expired || (cp.Status == "cooling" && cp.UnbindRequestedBy != nil && *cp.UnbindRequestedBy != userID) {
+			if err := pauseSharedGoalTx(ctx, tx, cp.ID); err != nil {
+				return err
+			}
 			row := tx.QueryRowContext(ctx, `
 				UPDATE couples SET status = 'archived'
 				WHERE id = $1
@@ -300,6 +303,9 @@ func (p *PostgresStore) RequestUnbind(userID int64, immediate bool) (domain.Coup
 		}
 		if cp.Status == "cooling" {
 			return nil
+		}
+		if err := pauseSharedGoalTx(ctx, tx, cp.ID); err != nil {
+			return err
 		}
 		effectiveAt := now.Add(domain.UnbindCooldown)
 		row := tx.QueryRowContext(ctx, `
