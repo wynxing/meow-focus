@@ -67,3 +67,13 @@ Android 35 platform/build-tools download and Eclipse Java compiler, D8/aapt2
 and a disposable debug key; apksigner verified v2/v3 and package identity.
 No emulator or app was run. CI will use its standard JDK javac and ephemeral
 debug keystore.
+
+## Runner execution attempt
+
+Workflow permission was granted and test-only PR #58 opened. Run 52284202689
+built both debug APKs and passed normal mobile/server CI, but failed before
+emulator boot at the runner KVM condition (no device test executed). Record
+runner capability and try the officially documented software `-accel off`
+mode when the hosted runner has no usable /dev/kvm. Keep boot timeout bounded,
+retain diagnostics and require actual device assertions to pass. Neither a
+software-emulator attempt nor an APK build alone certifies installed behavior.

@@ -130,16 +130,43 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-meow-ci-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -w /dev/kvm
+          evidence="$RUNNER_TEMP/meow-device-evidence"
+          mkdir -p "$evidence"
+          # Capture the host capability before attempting boot. Do not create
+          # a device node or attempt to load kernel modules on hosted runners.
+          {
+            uname -m
+            ls -l /dev/kvm || true
+            grep -m1 -oE 'vmx|svm' /proc/cpuinfo || true
+          } | tee "$evidence/runner-capabilities.txt"
+          accel=off
+          if [ -c /dev/kvm ]; then
+            sudo chmod 0666 /dev/kvm || true
+            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+              accel=auto
+            fi
+          fi
+          echo "Android emulator acceleration: $accel" | tee -a "$evidence/runner-capabilities.txt"
           sdkmanager --install "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
           echo no | avdmanager create avd --force --name meow-smoke --package "system-images;android-35;google_apis;x86_64" --device pixel_6
-          mkdir -p "$RUNNER_TEMP/meow-device-evidence"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd meow-smoke -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/meow-device-evidence/emulator.log" 2>&1 &
-          timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 4; done'
+          nohup "$ANDROID_HOME/emulator/emulator" -avd meow-smoke -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -accel "$accel" > "$evidence/emulator.log" 2>&1 &
+          emulator_pid=$!
+          # Software emulation is normally far slower. Keep a bounded boot
+          # wait and fail immediately if the emulator terminates.
+          started=0
+          for ((i=0; i<180; i++)); do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              tail -100 "$evidence/emulator.log"
+              echo "Emulator terminated before boot" >&2
+              exit 1
+            fi
+            if [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+              started=1
+              break
+            fi
+            sleep 5
+          done
+          test "$started" = 1 || { tail -100 "$evidence/emulator.log"; echo "Emulator boot timed out" >&2; exit 1; }
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
