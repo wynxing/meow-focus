@@ -4,6 +4,11 @@ abstract interface class QuietNotificationTransport {
   Future<bool> permissionAvailable();
   Future<bool> requestPermission();
   Future<bool> showFocusCompletion();
+  Future<bool> companionPermissionAvailable();
+  Future<bool> requestCompanionPermission();
+  Future<bool> showCompanionNudge();
+  Future<void> cancelFocus();
+  Future<void> cancelCompanion();
   Future<void> cancelManaged();
 }
 
@@ -30,9 +35,23 @@ class AndroidQuietNotificationTransport implements QuietNotificationTransport {
   @override
   Future<bool> showFocusCompletion() => _bool('showFocusCompletion');
   @override
-  Future<void> cancelManaged() async {
+  Future<bool> companionPermissionAvailable() =>
+      _bool('companionPermissionAvailable');
+  @override
+  Future<bool> requestCompanionPermission() =>
+      _bool('requestCompanionPermission');
+  @override
+  Future<bool> showCompanionNudge() => _bool('showCompanionNudge');
+  @override
+  Future<void> cancelFocus() => _cancel('cancelFocus');
+  @override
+  Future<void> cancelCompanion() => _cancel('cancelCompanion');
+  @override
+  Future<void> cancelManaged() => _cancel('cancelManaged');
+
+  Future<void> _cancel(String method) async {
     try {
-      await _channel.invokeMethod<void>('cancelManaged');
+      await _channel.invokeMethod<void>(method);
     } catch (_) {
       // No transport exception or private payload is surfaced.
     }

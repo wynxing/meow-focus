@@ -6,20 +6,23 @@ import '../models/shared_goal.dart';
 class QuietNotificationPrefs {
   const QuietNotificationPrefs({
     this.focusEnabled = false,
+    this.companionEnabled = false,
     this.quietEnabled = true,
     this.quietStart = 22 * 60,
     this.quietEnd = 8 * 60,
   });
-  final bool focusEnabled, quietEnabled;
+  final bool focusEnabled, companionEnabled, quietEnabled;
   final int quietStart, quietEnd;
 
   QuietNotificationPrefs copyWith({
     bool? focusEnabled,
+    bool? companionEnabled,
     bool? quietEnabled,
     int? quietStart,
     int? quietEnd,
   }) => QuietNotificationPrefs(
     focusEnabled: focusEnabled ?? this.focusEnabled,
+    companionEnabled: companionEnabled ?? this.companionEnabled,
     quietEnabled: quietEnabled ?? this.quietEnabled,
     quietStart: quietStart ?? this.quietStart,
     quietEnd: quietEnd ?? this.quietEnd,
@@ -37,6 +40,7 @@ class QuietNotificationPrefs {
 
   String encode() => jsonEncode({
     'focus_enabled': focusEnabled,
+    'companion_enabled': companionEnabled,
     'quiet_enabled': quietEnabled,
     'quiet_start': quietStart,
     'quiet_end': quietEnd,
@@ -46,12 +50,18 @@ class QuietNotificationPrefs {
     if (raw == null) return const QuietNotificationPrefs();
     try {
       final json = jsonDecode(raw);
-      if (json is! Map<String, dynamic> || json.length != 4) {
+      if (json is! Map<String, dynamic> ||
+          (json.length != 4 && json.length != 5)) {
         return const QuietNotificationPrefs();
       }
+      final companion =
+          json.length == 4 && !json.containsKey('companion_enabled')
+          ? false
+          : json['companion_enabled'];
       final focus = json['focus_enabled'], quiet = json['quiet_enabled'];
       final start = json['quiet_start'], end = json['quiet_end'];
-      if (focus is! bool ||
+      if (companion is! bool ||
+          focus is! bool ||
           quiet is! bool ||
           start is! int ||
           end is! int ||
@@ -63,6 +73,7 @@ class QuietNotificationPrefs {
       }
       return QuietNotificationPrefs(
         focusEnabled: focus,
+        companionEnabled: companion,
         quietEnabled: quiet,
         quietStart: start,
         quietEnd: end,
@@ -106,4 +117,68 @@ bool mayNotifyFocus({
       sinceDeadline <= const Duration(minutes: 2) &&
       !sinceConfirmation.isNegative &&
       sinceConfirmation <= const Duration(seconds: 15);
+}
+
+/// A live, validated partner nudge; never persist the event or its scope.
+class CompanionNudgeSignal {
+  const CompanionNudgeSignal({required this.scope, required this.eventAt});
+  final SharedGoalScope scope;
+  final DateTime eventAt;
+}
+
+CompanionNudgeSignal? parseCompanionNudge({
+  required String type,
+  required Map<String, dynamic> envelope,
+  required SharedGoalScope? subscriptionScope,
+  required SharedGoalScope? currentScope,
+  required DateTime now,
+}) {
+  if (type != 'cat_nudge' ||
+      envelope['type'] != 'cat_nudge' ||
+      currentScope == null ||
+      subscriptionScope != currentScope ||
+      envelope['couple_id'] is! int ||
+      envelope['couple_id'] != currentScope.coupleId) {
+    return null;
+  }
+  final data = envelope['data'];
+  if (data is! Map<String, dynamic> ||
+      data['from_user_id'] is! int ||
+      data['from_user_id'] != currentScope.partnerId ||
+      data['from_user_id'] == currentScope.userId) {
+    return null;
+  }
+  final raw = envelope['timestamp'];
+  // Go emits RFC3339Nano in UTC. Reject rollover dates and timezone ambiguity.
+  if (raw is! String ||
+      !RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$')
+          .hasMatch(raw)) {
+    return null;
+  }
+  final instant = DateTime.tryParse(raw);
+  if (instant == null ||
+      !instant.isUtc ||
+      instant.toIso8601String().substring(0, 19) != raw.substring(0, 19)) {
+    return null;
+  }
+  final age = now.difference(instant);
+  if (age.isNegative || age > const Duration(seconds: 30)) return null;
+  return CompanionNudgeSignal(scope: currentScope, eventAt: instant);
+}
+
+bool mayNotifyCompanion({
+  required QuietNotificationPrefs prefs,
+  required CompanionNudgeSignal signal,
+  required SharedGoalScope? currentScope,
+  required bool background,
+  required DateTime now,
+}) {
+  final age = now.difference(signal.eventAt);
+  return prefs.companionEnabled &&
+      background &&
+      currentScope != null &&
+      signal.scope == currentScope &&
+      !prefs.quietAt(now) &&
+      !age.isNegative &&
+      age <= const Duration(seconds: 30);
 }

@@ -55,6 +55,11 @@ class _ReminderClient extends ApiClient {
   _ReminderClient(this.clock);
   final DateTime Function() clock;
   String status = 'active';
+  final events = StreamController<SseEvent>.broadcast();
+  @override
+  Stream<SseEvent> connectRealtimeStream() => events.stream;
+  @override
+  Future<Map<String, dynamic>> pair(String inviteCode) async => {};
   Map<String, dynamic> cat = _cat();
   bool failRead = false, loseStart = false, failAbort = false;
   bool failFinish = false;
@@ -192,6 +197,32 @@ class _ReminderApp extends AppController {
 class _Transport implements QuietNotificationTransport {
   bool allowed = true, grant = true, showResult = true;
   int requests = 0, checks = 0, shows = 0, cancels = 0;
+  int companionRequests = 0, companionShows = 0, companionCancels = 0;
+  bool companionGranted = true, companionAllowed = true;
+  @override
+  Future<bool> companionPermissionAvailable() async => companionAllowed;
+  @override
+  Future<bool> requestCompanionPermission() async {
+    companionRequests++;
+    return companionGranted;
+  }
+
+  @override
+  Future<bool> showCompanionNudge() async {
+    companionShows++;
+    return showResult;
+  }
+
+  @override
+  Future<void> cancelFocus() async {
+    cancels++;
+  }
+
+  @override
+  Future<void> cancelCompanion() async {
+    companionCancels++;
+  }
+
   Completer<void>? checkGate, showGate;
   @override
   Future<bool> permissionAvailable() async {
@@ -254,6 +285,185 @@ Future<void> _flush() async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('old settings preserve focus only; independent nudge default off', () {
+    final old = QuietNotificationPrefs.decode(
+      '{"focus_enabled":true,"quiet_enabled":false,"quiet_start":123,"quiet_end":456}',
+    );
+    expect(old.focusEnabled, isTrue);
+    expect(old.companionEnabled, isFalse);
+    expect(old.quietEnabled, isFalse);
+    expect(
+      QuietNotificationPrefs.decode(
+        old.copyWith(companionEnabled: true).encode(),
+      ).companionEnabled,
+      isTrue,
+    );
+    expect(
+      QuietNotificationPrefs.decode(
+        '{"companion_enabled":true,"focus_enabled":true,"quiet_enabled":false,"quiet_start":123}',
+      ).companionEnabled,
+      isFalse,
+    );
+  });
+
+  Map<String, dynamic> envelope(
+    DateTime at, {
+    Object sender = 2,
+    Object couple = 9,
+  }) => {
+    'type': 'cat_nudge',
+    'couple_id': couple,
+    'data': {'from_user_id': sender},
+    'timestamp': at.toUtc().toIso8601String(),
+  };
+
+  test('strict outer SSE, peer identity, scope, UTC freshness and rollover validation', () {
+    final now = DateTime.utc(2026, 12, 28, 14);
+    CompanionNudgeSignal? parse(
+      Map<String, dynamic> wire, {
+      String type = 'cat_nudge',
+      SharedGoalScope? scope = _scope,
+      SharedGoalScope? stream = _scope,
+    }) => parseCompanionNudge(
+      type: type,
+      envelope: wire,
+      subscriptionScope: stream,
+      currentScope: scope,
+      now: now,
+    );
+    expect(parse(envelope(now)), isNotNull);
+    expect(parse(envelope(now, sender: 1)), isNull);
+    expect(parse(envelope(now, sender: 2.0)), isNull);
+    expect(parse(envelope(now, couple: 8)), isNull);
+    expect(parse(envelope(now, couple: 9.0)), isNull);
+    expect(parse(envelope(now), type: 'cat_fed'), isNull);
+    expect(parse(envelope(now), stream: null), isNull);
+    expect(parse(envelope(now), scope: null), isNull);
+    expect(parse(envelope(now.add(const Duration(seconds: 1)))), isNull);
+    expect(parse(envelope(now.subtract(const Duration(seconds: 31)))), isNull);
+    expect(
+      parse({...envelope(now), 'timestamp': '2026-12-28T14:00:00'}),
+      isNull,
+    );
+    expect(
+      parse({...envelope(now), 'timestamp': '2026-11-58T14:00:00Z'}),
+      isNull,
+    );
+    expect(parse({...envelope(now), 'data': 2}), isNull);
+    expect(parse({...envelope(now), 'type': 'cat_fed'}), isNull);
+  });
+
+  test('actual realtime subscription emits only validated peer nudges; cooling suppresses', () async {
+    final api = _ReminderClient(DateTime.now);
+    final app = _ReminderApp(api);
+    final received = <CompanionNudgeSignal>[];
+    final sub = app.companionNudges.listen(received.add);
+    addTearDown(() async {
+      await sub.cancel();
+      app.dispose();
+      await api.events.close();
+    });
+    expect(await app.completePairing('fixture'), isNull);
+    final now = DateTime.now().toUtc().subtract(
+      const Duration(milliseconds: 10),
+    );
+    void send(Map<String, dynamic> wire) =>
+        api.events.add(SseEvent(type: 'cat_nudge', data: wire));
+    send(envelope(now, sender: 1));
+    send(envelope(now, couple: 8));
+    send(envelope(now));
+    await _flush();
+    expect(received, hasLength(1));
+    expect(received.single.scope, app.currentReminderScope);
+    app.cooling();
+    send(envelope(now));
+    await _flush();
+    expect(received, hasLength(1));
+  });
+
+  test('nudge opt-in independent, no replay, device limit survives restart and rollback', () async {
+    final storage = InMemorySessionStorage();
+    final transport = _Transport();
+    var now = DateTime(2026, 12, 28, 14);
+    QuietNotificationController make() {
+      final c = QuietNotificationController(
+        storage: storage,
+        transport: transport,
+        now: () => now,
+      );
+      c.bindScope(_scope);
+      c.setBackground(true);
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    final a = make();
+    CompanionNudgeSignal event() =>
+        CompanionNudgeSignal(scope: _scope, eventAt: now);
+    final suppressed = event();
+    expect(await a.companionNudge(suppressed), isFalse);
+    expect(transport.companionRequests, 0);
+    transport.companionGranted = false;
+    expect(await a.setCompanionEnabled(true), contains('系统未允许'));
+    expect(a.state.companionEnabled, isFalse);
+    transport.companionGranted = true;
+    expect(await a.setCompanionEnabled(true), contains('已开启'));
+    expect(a.state.focusEnabled, isFalse);
+    expect(await a.companionNudge(suppressed), isFalse);
+    expect(await a.companionNudge(event()), isTrue);
+    expect(transport.companionShows, 1);
+    await a.setFocusEnabled(false);
+    expect(a.state.companionEnabled, isTrue);
+    expect(transport.companionCancels, 0);
+    final b = make();
+    expect(b.state.companionEnabled, isTrue);
+    expect(await b.companionNudge(event()), isFalse);
+    now = now.subtract(const Duration(minutes: 1));
+    expect(await b.companionNudge(event()), isFalse);
+    now = now.add(const Duration(minutes: 31));
+    expect(await b.companionNudge(event()), isTrue);
+    expect(transport.companionShows, 2);
+    expect(
+      storage.loadAction(companionLastAttemptKey),
+      now.millisecondsSinceEpoch.toString(),
+    );
+    await b.setCompanionEnabled(false);
+    expect(transport.companionCancels, 1);
+    expect(await b.companionNudge(event()), isFalse);
+  });
+
+  test('nudge foreground, quiet, blocked channel, malformed limit and old scope do not deliver', () async {
+    final storage = InMemorySessionStorage();
+    final transport = _Transport();
+    var now = DateTime(2026, 12, 28, 14);
+    final c = QuietNotificationController(
+      storage: storage,
+      transport: transport,
+      now: () => now,
+    );
+    addTearDown(c.dispose);
+    c.bindScope(_scope);
+    await c.setCompanionEnabled(true);
+    CompanionNudgeSignal event() =>
+        CompanionNudgeSignal(scope: _scope, eventAt: now);
+    final foreground = event();
+    expect(await c.companionNudge(foreground), isFalse);
+    c.setBackground(true);
+    expect(await c.companionNudge(foreground), isFalse);
+    transport.companionAllowed = false;
+    expect(await c.companionNudge(event()), isFalse);
+    transport.companionAllowed = true;
+    now = DateTime(2026, 12, 28, 23);
+    expect(await c.companionNudge(event()), isFalse);
+    now = DateTime(2026, 12, 29, 14);
+    await storage.saveAction(companionLastAttemptKey, 'broken');
+    expect(await c.companionNudge(event()), isFalse);
+    await storage.saveAction(companionLastAttemptKey, null);
+    c.bindScope(null);
+    expect(await c.companionNudge(event()), isFalse);
+    expect(transport.companionShows, 0);
+  });
 
   test('default-off, local cross-midnight quiet hours and exact edges, malformed settings fail closed', () {
     const defaults = QuietNotificationPrefs();
@@ -387,6 +597,7 @@ void main() {
     final persisted = jsonDecode(storage.loadAction(quietNotificationPrefKey)!);
     expect(persisted.keys.toSet(), {
       'focus_enabled',
+      'companion_enabled',
       'quiet_enabled',
       'quiet_start',
       'quiet_end',
@@ -440,18 +651,28 @@ void main() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call);
-        return call.method == 'cancelManaged' ? null : true;
+        return call.method.startsWith('cancel') ? null : true;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       const bridge = AndroidQuietNotificationTransport();
       expect(await bridge.permissionAvailable(), isTrue);
       expect(await bridge.requestPermission(), isTrue);
       expect(await bridge.showFocusCompletion(), isTrue);
+      expect(await bridge.companionPermissionAvailable(), isTrue);
+      expect(await bridge.requestCompanionPermission(), isTrue);
+      expect(await bridge.showCompanionNudge(), isTrue);
+      await bridge.cancelFocus();
+      await bridge.cancelCompanion();
       await bridge.cancelManaged();
       expect(calls.map((c) => c.method), [
         'permissionAvailable',
         'requestPermission',
         'showFocusCompletion',
+        'companionPermissionAvailable',
+        'requestCompanionPermission',
+        'showCompanionNudge',
+        'cancelFocus',
+        'cancelCompanion',
         'cancelManaged',
       ]);
       expect(calls.every((c) => c.arguments == null), isTrue);
@@ -571,6 +792,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       final toggle = find.byKey(const ValueKey('quiet-focus-switch'));
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.byKey(const ValueKey('quiet-companion-switch')),
+            )
+            .value,
+        isFalse,
+      );
+      expect(t.companionRequests, 0);
       expect(t.requests, 0);
       await tester.ensureVisible(toggle);
       await tester.pump();
@@ -609,5 +839,9 @@ void main() {
     expect(native, isNot(contains('startService')));
     expect(activity, contains('Manifest.permission.POST_NOTIFICATIONS'));
     expect(activity, contains('"requestPermission" ->'));
+    expect(activity, contains('"requestCompanionPermission" ->'));
+    expect(native, contains('meow_companion_nudge_quiet_v1'));
+    expect(native, contains('COMPANION_NOTICE_ID = 4139'));
+    expect(native, contains('MeowWidgetProvider.open(context, !companion)'));
   });
 }

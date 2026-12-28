@@ -22,7 +22,7 @@ class QuietNotificationPanel extends ConsumerStatefulWidget {
 class _QuietNotificationPanelState extends ConsumerState<QuietNotificationPanel>
     with WidgetsBindingObserver {
   bool _busy = false;
-  bool? _allowed;
+  bool? _allowed, _companionAllowed;
   String? _notice;
 
   @override
@@ -47,7 +47,15 @@ class _QuietNotificationPanelState extends ConsumerState<QuietNotificationPanel>
     final allowed = await ref
         .read(quietNotificationProvider.notifier)
         .permissionAvailable();
-    if (mounted) setState(() => _allowed = allowed);
+    if (!mounted) return;
+    final partner = await ref
+        .read(quietNotificationProvider.notifier)
+        .companionPermissionAvailable();
+    if (mounted)
+      setState(() {
+        _allowed = allowed;
+        _companionAllowed = partner;
+      });
   }
 
   Future<void> _run(Future<String> Function() action) async {
@@ -135,6 +143,25 @@ class _QuietNotificationPanelState extends ConsumerState<QuietNotificationPanel>
                     : _allowed == true
                     ? '系统通知权限可用。'
                     : '系统通知尚不可用。开启时才会请求权限；如已禁用请检查系统设置。',
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                key: const ValueKey('quiet-companion-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('搭档轻戳提醒'),
+                subtitle: const Text('只在搭档主动轻戳时提醒；每台设备最多30分钟一次，不提醒其他活动。'),
+                value: prefs.companionEnabled,
+                onChanged: _busy
+                    ? null
+                    : (enabled) =>
+                          _run(() => controller.setCompanionEnabled(enabled)),
+              ),
+              Text(
+                _companionAllowed == null
+                    ? '正在核实轻戳通知权限…'
+                    : _companionAllowed == true
+                    ? '轻戳通知权限可用。'
+                    : '轻戳通知尚不可用；请检查系统设置。',
               ),
               const SizedBox(height: 8),
               SwitchListTile(

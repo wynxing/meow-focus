@@ -19,6 +19,7 @@ class MainActivity : FlutterActivity() {
     private var pendingWidgetRoute: String? = null
     private var notificationChannel: MethodChannel? = null
     private var pendingNotificationPermission: MethodChannel.Result? = null
+    private var pendingCompanionPermission = false
     // Conservative: no notification until an actual Activity onStop.
     private var notificationActivityVisible = true
 
@@ -39,9 +40,31 @@ class MainActivity : FlutterActivity() {
         if (requestCode == QuietFocusNotifications.PERMISSION_REQUEST) {
             val waiting = pendingNotificationPermission
             pendingNotificationPermission = null
-            waiting?.success(QuietFocusNotifications.available(this))
+            waiting?.success(QuietFocusNotifications.available(this, pendingCompanionPermission))
+            pendingCompanionPermission = false
         }
     }
+
+    private fun requestNotificationPermission(companion: Boolean, result: MethodChannel.Result) {
+        // The Dart settings switch is the only caller; never request
+        // on startup, timer completion, reconnect or widget update.
+        if (QuietFocusNotifications.available(this, companion)) result.success(true)
+        else if (Build.VERSION.SDK_INT >= 33 &&
+            notificationActivityVisible &&
+            !QuietFocusNotifications.runtimeGranted(this) &&
+            pendingNotificationPermission == null) {
+            pendingCompanionPermission = companion
+            pendingNotificationPermission = result
+            try {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    QuietFocusNotifications.PERMISSION_REQUEST)
+            } catch (_: Exception) {
+                pendingNotificationPermission = null
+                result.success(false)
+            }
+        } else result.success(false)
+    }
+
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -153,23 +176,18 @@ class MainActivity : FlutterActivity() {
                 result.error("NOTIFICATION", "Unexpected notification payload", null)
             } else when (call.method) {
                 "permissionAvailable" -> result.success(QuietFocusNotifications.available(this))
-                "requestPermission" -> {
-                    // The Dart settings switch is the only caller; never request
-                    // on startup, timer completion, reconnect or widget update.
-                    if (QuietFocusNotifications.available(this)) result.success(true)
-                    else if (Build.VERSION.SDK_INT >= 33 &&
-                        notificationActivityVisible &&
-                        !QuietFocusNotifications.runtimeGranted(this) &&
-                        pendingNotificationPermission == null) {
-                        pendingNotificationPermission = result
-                        try {
-                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                                QuietFocusNotifications.PERMISSION_REQUEST)
-                        } catch (_: Exception) {
-                            pendingNotificationPermission = null
-                            result.success(false)
-                        }
-                    } else result.success(false)
+                "companionPermissionAvailable" -> result.success(QuietFocusNotifications.available(this, true))
+                "requestPermission" -> requestNotificationPermission(false, result)
+                "requestCompanionPermission" -> requestNotificationPermission(true, result)
+                "showCompanionNudge" -> result.success(
+                    QuietFocusNotifications.show(applicationContext, notificationActivityVisible, true))
+                "cancelFocus" -> {
+                    QuietFocusNotifications.cancel(applicationContext, false)
+                    result.success(null)
+                }
+                "cancelCompanion" -> {
+                    QuietFocusNotifications.cancel(applicationContext, true)
+                    result.success(null)
                 }
                 "showFocusCompletion" -> result.success(
                     QuietFocusNotifications.show(applicationContext, notificationActivityVisible))

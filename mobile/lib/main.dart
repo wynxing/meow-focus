@@ -16,6 +16,7 @@ import 'core/theme/app_theme.dart';
 import 'core/widget/widget_projection.dart';
 import 'core/widget/widget_snapshot_bridge.dart';
 import 'core/notifications/quiet_notification_controller.dart';
+import 'core/notifications/quiet_notification_policy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,6 +54,7 @@ class _MeowFocusAppState extends ConsumerState<MeowFocusApp>
   AndroidWidgetRouteBridge? _widgetRoutes;
   bool _widgetRouteReady = false;
   QuietNotificationController? _notifications;
+  StreamSubscription<CompanionNudgeSignal>? _nudgeSubscription;
 
   bool _isNotificationBackground(AppLifecycleState? lifecycle) =>
       lifecycle == AppLifecycleState.paused ||
@@ -101,6 +103,10 @@ class _MeowFocusAppState extends ConsumerState<MeowFocusApp>
           ref.read(appControllerProvider.notifier).currentReminderScope,
         );
       });
+      _nudgeSubscription = ref
+          .read(appControllerProvider.notifier)
+          .companionNudges
+          .listen((signal) => unawaited(notifications.companionNudge(signal)));
       ref.listenManual(focusTimerProvider, (previous, next) {
         final signal = next.notificationCompletion;
         if (signal != null &&
@@ -136,6 +142,8 @@ class _MeowFocusAppState extends ConsumerState<MeowFocusApp>
     _widgetRoutes = null;
     _widgetPublisher = null;
     _notifications = null;
+    unawaited(_nudgeSubscription?.cancel());
+    _nudgeSubscription = null;
     // Normal app close keeps its last trustworthy observation in the widget.
     super.dispose();
   }

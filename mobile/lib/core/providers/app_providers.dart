@@ -243,6 +243,12 @@ class AppController extends StateNotifier<AppViewState> {
   SecureAccountApi? _secureApi;
   bool _restoringSecure = false;
   StreamSubscription<SseEvent>? _sseSub;
+  final _companionNudges = StreamController<CompanionNudgeSignal>.broadcast(
+    sync: true,
+  );
+  Stream<CompanionNudgeSignal> get companionNudges => _companionNudges.stream;
+  int _realtimeGeneration = 0;
+  SharedGoalScope? _streamReminderScope;
   Timer? _sseReconnectTimer;
   bool _disposed = false;
   int _connectionEpoch = 0;
@@ -990,6 +996,14 @@ class AppController extends StateNotifier<AppViewState> {
             _widgetUnbindsInFlight == 0 &&
             widgetGeneration == _widgetSyncGeneration,
       );
+      // A newly verified relationship cannot inherit an older subscription's
+      // nudge authority. Reconnect to capture its own evidence.
+      final reminderScope = currentReminderScope;
+      if (_sseSub != null &&
+          reminderScope != null &&
+          reminderScope != _streamReminderScope) {
+        _startRealtimeStream();
+      }
       return true;
     } catch (e) {
       if (current() && widgetGeneration == _widgetSyncGeneration) {
@@ -1157,15 +1171,21 @@ class AppController extends StateNotifier<AppViewState> {
   }
 
   void _startRealtimeStream() {
+    final generation = ++_realtimeGeneration;
     _sseSub?.cancel();
     _sseReconnectTimer?.cancel();
     if (_disposed || !state.isOnline || apiClient.currentUserId == null) return;
 
     final scope = focusRunScope;
     final token = apiClient.authToken;
+    final reminderScope = currentReminderScope;
+    _streamReminderScope = reminderScope;
     _sseSub = apiClient.connectRealtimeStream().listen(
       (event) async {
-        if (!_connectionMatches(scope, token)) return;
+        if (generation != _realtimeGeneration ||
+            !_connectionMatches(scope, token)) {
+          return;
+        }
         switch (event.type) {
           case 'couple_paired':
             state = state.copyWith(lastRealtimeNotice: '搭档已通过邀请码加入你们的小屋！');
@@ -1176,6 +1196,14 @@ class AppController extends StateNotifier<AppViewState> {
             await syncFromServer();
             break;
           case 'cat_nudge':
+            final nudge = parseCompanionNudge(
+              type: event.type,
+              envelope: event.data,
+              subscriptionScope: reminderScope,
+              currentScope: currentReminderScope,
+              now: DateTime.now(),
+            );
+            if (nudge != null) _companionNudges.add(nudge);
             state = state.copyWith(lastRealtimeNotice: 'TA 轻轻戳了戳你，喊你一起专注喂猫');
             break;
           case 'partner_focus_started':
@@ -1210,10 +1238,14 @@ class AppController extends StateNotifier<AppViewState> {
         }
       },
       onError: (_) {
-        if (scope == focusRunScope) _scheduleSseReconnect();
+        if (generation == _realtimeGeneration && scope == focusRunScope) {
+          _scheduleSseReconnect();
+        }
       },
       onDone: () {
-        if (scope == focusRunScope) _scheduleSseReconnect();
+        if (generation == _realtimeGeneration && scope == focusRunScope) {
+          _scheduleSseReconnect();
+        }
       },
       cancelOnError: true,
     );
@@ -1956,6 +1988,7 @@ class AppController extends StateNotifier<AppViewState> {
   void dispose() {
     _disposed = true;
     _sseSub?.cancel();
+    unawaited(_companionNudges.close());
     _sseReconnectTimer?.cancel();
     super.dispose();
   }
