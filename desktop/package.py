@@ -22,6 +22,7 @@ def main():
     output = args.output.resolve()
     if output.suffix.lower() != ".zip" or output.exists():
         parser.error("output must be a new .zip file")
+    subprocess.run([os.sys.executable, str(HERE / "generate_rig.py"), "--check"], check=True)
     with tempfile.TemporaryDirectory(prefix="meow-windows-") as temp:
         root = Path(temp)
         binary = root / "MeowFocus-Pet-Demo.exe"
@@ -37,6 +38,16 @@ def main():
                 name = f"cat_{breed}_{pose}.png"
                 source = REPO / "mobile/assets/images/v2/cats" / name
                 shutil.copyfile(source, assets / name)
+        # Only the calibrated eye overlays, never the historical split body/ear/tail.
+        import json
+        rig = json.loads((HERE / "rig_data.json").read_text())
+        for calibration in rig.values():
+            for eye in calibration["eyes"]:
+                for part in ("iris", "pupil", "lid"):
+                    name = eye["stem"] + "_" + part + ".png"
+                    dest = assets / name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / "mobile/assets/images/v2/cats" / name, dest)
         shutil.copyfile(HERE / "README.md", root / "README.md")
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             shutil.copyfile(REPO / name, root / name)

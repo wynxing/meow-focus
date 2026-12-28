@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
 // Win32 layered window and notification-area API. No service, hooks,
-// persistent settings, network, startup entry or global hotkey.
+// persistent settings, network, startup entry or global hotkey. Cursor
+// position is read only while the animation is visible and enabled.
 var (
 	user32                = syscall.NewLazyDLL("user32.dll")
 	kernel32              = syscall.NewLazyDLL("kernel32.dll")
@@ -49,6 +51,8 @@ var (
 	systemParametersInfo  = user32.NewProc("SystemParametersInfoW")
 	setProcessDPIAware    = user32.NewProc("SetProcessDPIAware")
 	validateRect          = user32.NewProc("ValidateRect")
+	setTimer              = user32.NewProc("SetTimer")
+	killTimer             = user32.NewProc("KillTimer")
 	messageBox            = user32.NewProc("MessageBoxW")
 	getModuleHandle       = kernel32.NewProc("GetModuleHandleW")
 	createDC              = gdi32.NewProc("CreateCompatibleDC")
@@ -77,6 +81,8 @@ const (
 	wmCaptureChanged = 0x0215
 	wmCancelMode     = 0x001F
 	wmTray           = 0x8001
+	wmTimer          = 0x0113
+	wmSettingChange  = 0x001A
 	swpNoSize        = 0x0001
 	swpNoMove        = 0x0002
 	swpNoZOrder      = 0x0004
@@ -92,6 +98,7 @@ const (
 	idReset          = 103
 	idStudy          = 104
 	idQuit           = 105
+	idReduced        = 106
 	idBreed          = 200
 )
 
@@ -161,6 +168,13 @@ type shell struct {
 	a                                 appearance
 	top, pass, hidden, tray, dragging bool
 	dragCursor, dragOrigin            point
+	dragMoved                         bool
+	rig                               *aliveRig
+	motion                            *motion
+	reduced, animating                bool
+	lastFrame                         time.Time
+	dc, bitmap, oldBitmap             uintptr
+	bits                              unsafe.Pointer
 }
 
 var current *shell
@@ -181,10 +195,14 @@ func run() error {
 		return err
 	}
 	s := &shell{dir: filepath.Join(filepath.Dir(exe), "assets")}
-	pixels, err := loadPet(s.dir, s.a)
+	rig, err := loadAliveRig(s.dir, s.a)
 	if err != nil {
 		return fmt.Errorf("asset: %w", err)
 	}
+	s.rig = rig
+	s.motion = newMotion(s.a.pose, time.Now().UnixNano())
+	// Respect Windows' initial client-area animation preference.
+	s.reduced = !systemAllowsAnimation()
 	setProcessDPIAware.Call()
 	instance, _, _ := getModuleHandle.Call(0)
 	s.icon, _, _ = loadIcon.Call(0, 32512) // shared application icon
@@ -214,7 +232,7 @@ func run() error {
 			destroyWindow.Call(s.hwnd)
 		}
 	}()
-	if err = s.draw(pixels); err != nil {
+	if err = s.draw(s.rig.base); err != nil {
 		return err
 	}
 	// Never enable a mouse-transparent or hidden pet without an independent
@@ -223,6 +241,7 @@ func run() error {
 		return errors.New("无法创建通知区域控制菜单")
 	}
 	showWindow.Call(s.hwnd, 4) // SW_SHOWNOACTIVATE
+	s.startAnimation()
 	for {
 		var m message
 		r, _, e := getMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
@@ -246,39 +265,110 @@ func workArea() (rect, error) {
 	return r, nil
 }
 
-func (s *shell) draw(pixels []byte) error {
-	if len(pixels) != side*side*4 {
-		return errors.New("invalid surface")
+// Keep one GDI surface per window, reused at 25 FPS and freed on exit.
+func (s *shell) freeSurface() {
+	if s.dc != 0 && s.oldBitmap != 0 {
+		selectObject.Call(s.dc, s.oldBitmap)
+	}
+	if s.bitmap != 0 {
+		deleteObject.Call(s.bitmap)
+	}
+	if s.dc != 0 {
+		deleteDC.Call(s.dc)
+	}
+	s.dc, s.bitmap, s.oldBitmap, s.bits = 0, 0, 0, nil
+}
+func (s *shell) surface() error {
+	if s.dc != 0 {
+		return nil
 	}
 	dc, _, e := createDC.Call(0)
 	if dc == 0 {
 		return fmt.Errorf("CreateCompatibleDC: %w", e)
 	}
-	defer deleteDC.Call(dc)
+	s.dc = dc
 	bi := bitmapInfo{size: 40, width: side, height: -side, planes: 1, bits: 32}
 	var bits unsafe.Pointer
 	bm, _, e := createDIBSection.Call(dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	s.bitmap = bm
 	if bm == 0 || bits == nil {
-		if bm != 0 {
-			deleteObject.Call(bm)
-		}
+		s.freeSurface()
 		return fmt.Errorf("CreateDIBSection: %w", e)
 	}
-	defer deleteObject.Call(bm)
-	copy(unsafe.Slice((*byte)(bits), len(pixels)), pixels)
 	prev, _, e := selectObject.Call(dc, bm)
 	if prev == 0 || prev == hgdiError {
+		s.freeSurface()
 		return fmt.Errorf("SelectObject: %w", e)
 	}
-	defer selectObject.Call(dc, prev)
+	s.oldBitmap, s.bits = prev, bits
+	return nil
+}
+func (s *shell) draw(pixels []byte) error {
+	if len(pixels) != side*side*4 {
+		return errors.New("invalid surface")
+	}
+	if err := s.surface(); err != nil {
+		return err
+	}
+	copy(unsafe.Slice((*byte)(s.bits), len(pixels)), pixels)
 	src := point{}
 	dim := size{side, side}
-	mix := blend{alpha: 255, format: 1} // AC_SRC_OVER / AC_SRC_ALPHA
-	r, _, e := updateLayered.Call(s.hwnd, 0, 0, uintptr(unsafe.Pointer(&dim)), dc, uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&mix)), 2)
+	mix := blend{alpha: 255, format: 1}
+	r, _, e := updateLayered.Call(s.hwnd, 0, 0, uintptr(unsafe.Pointer(&dim)), s.dc, uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&mix)), 2)
 	if r == 0 {
 		return fmt.Errorf("UpdateLayeredWindow: %w", e)
 	}
 	return nil
+}
+func systemAllowsAnimation() bool {
+	var enabled int32
+	ok, _, _ := systemParametersInfo.Call(0x1042, 0, uintptr(unsafe.Pointer(&enabled)), 0)
+	return ok == 0 || enabled != 0
+}
+func (s *shell) startAnimation() {
+	if s.hidden || s.reduced || s.animating || s.rig == nil || s.hwnd == 0 {
+		return
+	}
+	s.motion = newMotion(s.a.pose, time.Now().UnixNano())
+	s.lastFrame = time.Now()
+	id, _, _ := setTimer.Call(s.hwnd, 1, 40, 0)
+	s.animating = id != 0
+	if !s.animating {
+		s.reduced = true
+	}
+}
+func (s *shell) stopAnimation() {
+	if s.animating {
+		killTimer.Call(s.hwnd, 1)
+		s.animating = false
+	}
+}
+func (s *shell) setReduced(v bool) {
+	s.reduced = v
+	if v {
+		s.stopAnimation()
+		if s.rig != nil {
+			_ = s.draw(s.rig.base)
+		}
+	} else {
+		s.startAnimation()
+	}
+}
+func (s *shell) tick() {
+	if !s.animating || s.hidden || s.reduced || s.rig == nil {
+		return
+	}
+	now := time.Now()
+	dt := now.Sub(s.lastFrame).Seconds()
+	s.lastFrame = now
+	var cursor point
+	var bounds rect
+	ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
+	pos, _, _ := getWindowRect.Call(s.hwnd, uintptr(unsafe.Pointer(&bounds)))
+	m := s.motion.step(dt, cursor, point{bounds.left, bounds.top}, s.rig.cfg.Face.Center, ok != 0 && pos != 0)
+	if err := s.draw(s.rig.render(m)); err != nil {
+		s.setReduced(true)
+	}
 }
 
 func (s *shell) trayData() notifyData {
@@ -341,22 +431,27 @@ func (s *shell) setHidden(v bool) {
 	}
 	s.hidden = v
 	if v {
+		s.stopAnimation()
 		showWindow.Call(s.hwnd, 0)
 	} else {
 		s.reset()
 		showWindow.Call(s.hwnd, 4)
+		s.startAnimation()
 	}
 }
 func (s *shell) changeAppearance(next appearance) {
-	pixels, err := loadPet(s.dir, next)
+	rig, err := loadAliveRig(s.dir, next)
 	if err == nil {
-		err = s.draw(pixels)
+		err = s.draw(rig.base)
 	}
 	if err != nil {
 		messageBox.Call(s.hwnd, uintptr(unsafe.Pointer(wide("猫咪素材不可用，已保留当前形象。"))), uintptr(unsafe.Pointer(wide("喵时 · 离线演示"))), 0x30)
 		return
 	}
+	s.stopAnimation()
 	s.a = next
+	s.rig = rig
+	s.startAnimation()
 }
 func (s *shell) menu() {
 	menu, _, _ := createPopupMenu.Call()
@@ -380,6 +475,7 @@ func (s *shell) menu() {
 	add(idHide, "隐藏桌宠", checked(s.hidden))
 	add(idReset, "回到屏幕右下角", 0)
 	add(0, "", mfSeparator)
+	add(idReduced, "暂停动画（减少动态）", checked(s.reduced))
 	add(idStudy, "专注姿势（仅演示）", checked(s.a.pose == study))
 	for i, b := range breeds {
 		add(uintptr(idBreed+i), b.label, checked(s.a.breed == i))
@@ -405,6 +501,8 @@ func (s *shell) menu() {
 	case idReset:
 		s.setHidden(false)
 		s.reset()
+	case idReduced:
+		s.setReduced(!s.reduced)
 	case idStudy:
 		a := s.a
 		if a.pose == home {
@@ -452,6 +550,7 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			q, _, _ := getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
 			if p != 0 && q != 0 {
 				s.dragOrigin = point{r.left, r.top}
+				s.dragMoved = false
 				setCapture.Call(hwnd)
 				h, _, _ := getCapture.Call()
 				s.dragging = h == hwnd
@@ -462,12 +561,27 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		if s.dragging {
 			var p point
 			if r, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&p))); r != 0 {
-				setWindowPos.Call(hwnd, 0, coord(s.dragOrigin.x+p.x-s.dragCursor.x), coord(s.dragOrigin.y+p.y-s.dragCursor.y), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+				dx, dy := p.x-s.dragCursor.x, p.y-s.dragCursor.y
+				if dx > 5 || dx < -5 || dy > 5 || dy < -5 {
+					s.dragMoved = true
+				}
+				if s.dragMoved {
+					setWindowPos.Call(hwnd, 0, coord(s.dragOrigin.x+dx), coord(s.dragOrigin.y+dy), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+				}
 			}
 		}
 		return 0
 	case wmLButtonUp, wmCancelMode, wmCaptureChanged:
 		if s.dragging {
+			if msg == wmLButtonUp && !s.dragMoved && s.animating && s.motion != nil {
+				var p point
+				if ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&p))); ok != 0 {
+					dx, dy := p.x-s.dragCursor.x, p.y-s.dragCursor.y
+					if dx >= -5 && dx <= 5 && dy >= -5 && dy <= 5 {
+						s.motion.pet()
+					}
+				}
+			}
 			s.dragging = false
 			h, _, _ := getCapture.Call()
 			if h == hwnd {
@@ -483,13 +597,31 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			s.menu()
 		}
 		return 0
+	case wmTimer:
+		if wParam == 1 {
+			s.tick()
+		}
+		return 0
+	case wmSettingChange:
+		if !systemAllowsAnimation() {
+			s.setReduced(true)
+		}
+		return 0
 	case wmDisplayChange:
+		s.freeSurface()
+		if s.rig != nil {
+			if err := s.draw(s.rig.base); err != nil {
+				s.setReduced(true)
+			}
+		}
 		s.reset()
 		return 0
 	case wmClose:
 		destroyWindow.Call(hwnd)
 		return 0
 	case wmDestroy:
+		s.stopAnimation()
+		s.freeSurface()
 		s.removeTray()
 		s.hwnd = 0
 		postQuitMessage.Call(0)
