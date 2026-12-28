@@ -493,9 +493,10 @@ class ApiClient {
     return res.data ?? {};
   }
 
-  Future<Map<String, dynamic>> fetchFocusWeek() async {
+  Future<Map<String, dynamic>> fetchFocusWeek({String timezone = "UTC"}) async {
     final res = await dio.get<Map<String, dynamic>>(
       '/focus/weekly',
+      queryParameters: timezone == 'UTC' ? null : {'timezone': timezone},
       options: _authOptions(),
     );
     return res.data ?? {};

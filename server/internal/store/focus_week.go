@@ -11,13 +11,16 @@ import (
 // GetFocusWeek exposes only the caller's completed sessions, including personal
 // sessions from before or after pairing; it never exposes a partner's history.
 func (m *MemoryStore) GetFocusWeek(userID int64, now time.Time) (domain.FocusWeek, error) {
+	return m.GetFocusWeekIn(userID, now, time.UTC)
+}
+func (m *MemoryStore) GetFocusWeekIn(userID int64, now time.Time, location *time.Location) (domain.FocusWeek, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	if _, ok := m.users[userID]; !ok {
 		return domain.FocusWeek{}, ErrNotFound
 	}
-	week, _ := domain.NewFocusWeek(now)
+	week, _ := domain.NewFocusWeekIn(now, location)
 	for _, session := range m.focusSessions {
 		if session.UserID == userID {
 			week.Add(*session, now)
@@ -27,7 +30,16 @@ func (m *MemoryStore) GetFocusWeek(userID int64, now time.Time) (domain.FocusWee
 }
 
 func (p *PostgresStore) GetFocusWeek(userID int64, now time.Time) (domain.FocusWeek, error) {
-	week, start := domain.NewFocusWeek(now)
+	return p.GetFocusWeekIn(userID, now, time.UTC)
+}
+func (p *PostgresStore) GetFocusWeekIn(userID int64, now time.Time, location *time.Location) (domain.FocusWeek, error) {
+	week, start := domain.NewFocusWeekIn(now, location)
+	// On unusual zones with a repeated midnight, a one-day search margin
+	// includes both occurrences. Add still checks the exact local date label.
+	if location != nil && location != time.UTC {
+		start = start.Add(-24 * time.Hour)
+	}
+
 	// One snapshot binds the requested user and their sessions, including the
 	// empty history case; filter recent completed records at the database.
 	rows, err := p.db.QueryContext(context.Background(), `

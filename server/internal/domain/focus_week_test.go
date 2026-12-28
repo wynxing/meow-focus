@@ -36,3 +36,40 @@ func TestFocusWeekBucketsAndFilters(t *testing.T) {
 		t.Fatalf("last day: %+v", got)
 	}
 }
+
+func TestFocusWeekLocalDateAndDST(t *testing.T) {
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 26, 1, 0, 0, 0, shanghai)
+	week, start := NewFocusWeekIn(now, shanghai)
+	if week.Timezone != "Asia/Shanghai" || week.Days[6].Date != "2026-12-26" || !start.Equal(time.Date(2026, 12, 20, 0, 0, 0, 0, shanghai)) {
+		t.Fatalf("local range %+v %s", week, start)
+	}
+	before := time.Date(2026, 12, 25, 15, 59, 0, 0, time.UTC)
+	after := before.Add(2 * time.Minute)
+	for _, ended := range []time.Time{before, after} {
+		week.Add(FocusSession{Status: "completed", EndedAt: &ended, ActualMinutes: 10, CoinsEarned: 10}, now)
+	}
+	if week.Days[5].Sessions != 1 || week.Days[6].Sessions != 1 {
+		t.Fatalf("Shanghai local date boundary: %+v", week)
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 2026 spring-forward day has 23 hours; both UTC instants map to
+	// March 8, despite one being March 9 UTC.
+	now = time.Date(2026, 3, 9, 1, 0, 0, 0, ny)
+	week, start = NewFocusWeekIn(now, ny)
+	if week.Days[6].Date != "2026-03-09" || week.Days[5].Date != "2026-03-08" || !start.Equal(time.Date(2026, 3, 3, 0, 0, 0, 0, ny)) {
+		t.Fatalf("DST range %+v %s", week, start)
+	}
+	for _, ended := range []time.Time{time.Date(2026, 3, 8, 5, 1, 0, 0, time.UTC), time.Date(2026, 3, 9, 3, 59, 0, 0, time.UTC)} {
+		week.Add(FocusSession{Status: "completed", EndedAt: &ended, ActualMinutes: 25, CoinsEarned: 25}, now)
+	}
+	if week.Days[5].Sessions != 2 || week.Days[6].Sessions != 0 {
+		t.Fatalf("DST local date buckets %+v", week)
+	}
+}

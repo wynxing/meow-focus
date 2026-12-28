@@ -1,5 +1,5 @@
-/// Personal focus statistics use seven UTC completion-day buckets, matching
-/// GET /focus/weekly. Demo history is kept separately on this device.
+/// Online statistics use server-provided completion-day buckets in the requested
+/// zone. Existing demo aggregates stay in UTC; their instants cannot be reconstructed.
 class FocusDay {
   const FocusDay({
     required this.date,
@@ -62,7 +62,15 @@ bool _isDate(String key) {
 }
 
 class FocusWeek {
-  FocusWeek._(List<FocusDay> days) : days = List.unmodifiable(days);
+  FocusWeek._(
+    List<FocusDay> days, {
+    this.timezone = 'UTC',
+    this.requestedTimezone = 'UTC',
+  }) : days = List.unmodifiable(days);
+
+  final String timezone;
+  final String requestedTimezone;
+  bool get usedUtcFallback => timezone == 'UTC' && requestedTimezone != 'UTC';
 
   final List<FocusDay> days;
   int get totalMinutes => days.fold(0, (total, day) => total + day.minutes);
@@ -71,10 +79,19 @@ class FocusWeek {
   int get totalDualSyncs =>
       days.fold(0, (total, day) => total + day.dualSyncSessions);
 
-  factory FocusWeek.fromJson(Map<String, dynamic> json) {
+  factory FocusWeek.fromJson(
+    Map<String, dynamic> json, {
+    String requestedTimezone = "UTC",
+  }) {
     final raw = json['days'];
-    if (json['timezone'] != 'UTC' || raw is! List || raw.length != 7) {
-      throw const FormatException('Expected seven UTC focus days');
+    final zone = json['timezone'];
+    if (zone is! String ||
+        (zone != 'UTC' && zone != requestedTimezone) ||
+        raw is! List ||
+        raw.length != 7) {
+      throw const FormatException(
+        'Expected seven focus days in requested zone or UTC',
+      );
     }
     final days = raw.map((entry) {
       if (entry is! Map<String, dynamic>) {
@@ -88,7 +105,11 @@ class FocusWeek {
         throw const FormatException('Focus days must be consecutive');
       }
     }
-    return FocusWeek._(days);
+    return FocusWeek._(
+      days,
+      timezone: zone,
+      requestedTimezone: requestedTimezone,
+    );
   }
 
   factory FocusWeek.empty(DateTime now) {
@@ -102,6 +123,9 @@ class FocusWeek {
 
   /// Prune expired and future buckets and fill missing days with zero.
   FocusWeek rollTo(DateTime now) {
+    if (timezone != 'UTC') {
+      throw StateError('Online buckets must be fetched again, not relabeled');
+    }
     final old = {for (final day in days) day.date: day};
     return FocusWeek._(
       FocusWeek.empty(now).days.map((day) => old[day.date] ?? day).toList(),
@@ -135,7 +159,7 @@ class FocusWeek {
   }
 
   Map<String, dynamic> toJson() => {
-    'timezone': 'UTC',
+    'timezone': timezone,
     'days': days.map((day) => day.toJson()).toList(),
   };
 }

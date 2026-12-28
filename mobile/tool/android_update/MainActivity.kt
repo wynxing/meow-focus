@@ -70,6 +70,11 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AccountVault(applicationContext).register(flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/device")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "timezone") result.success(java.util.TimeZone.getDefault().id)
+                else result.notImplemented()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meow_focus/update")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

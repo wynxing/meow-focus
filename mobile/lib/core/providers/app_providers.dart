@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../assets/asset_manifest.dart';
+import '../config/device_timezone.dart';
 import '../account/secure_account_api.dart';
 import '../account/account_vault.dart';
 import '../audio/sound_service.dart';
@@ -145,11 +146,13 @@ class AppController extends StateNotifier<AppViewState> {
     ApiClient? apiClient,
     SessionStorage? storage,
     AccountVault? accountVault,
+    Future<String> Function()? reportTimezone,
     Future<SecureAccountApi> Function(String, {String? expectedServerId})?
     secureConnector,
   }) : apiClient = apiClient ?? ApiClient(),
        storage = storage ?? InMemorySessionStorage(),
        accountVault = accountVault ?? InMemoryAccountVault(),
+       reportTimezone = reportTimezone ?? readDeviceReportTimezone,
        secureConnector =
            secureConnector ??
            ((raw, {expectedServerId}) => SecureAccountApi.connect(
@@ -187,6 +190,7 @@ class AppController extends StateNotifier<AppViewState> {
   bool _actionInFlight = false;
   final SessionStorage storage;
   final AccountVault accountVault;
+  final Future<String> Function() reportTimezone;
   final Future<SecureAccountApi> Function(String, {String? expectedServerId})
   secureConnector;
   SecureAccountApi? _secureApi;
@@ -1448,7 +1452,12 @@ class AppController extends StateNotifier<AppViewState> {
   }
 
   Future<FocusWeek> fetchPersonalFocusWeek() async {
-    if (!state.isOnline) return _loadLocalFocusWeek(DateTime.now());
+    if (!state.isOnline) {
+      if (storage.load().isOnline) {
+        throw StateError('Online connection unavailable');
+      }
+      return _loadLocalFocusWeek(DateTime.now());
+    }
     final scope = focusRunScope;
     final account = state.self.userId;
     final token = apiClient.authToken;
@@ -1459,13 +1468,32 @@ class AppController extends StateNotifier<AppViewState> {
         state.serverUrl != url) {
       throw StateError('Login required');
     }
-    final response = await apiClient.fetchFocusWeek();
+    final timezone = await reportTimezone();
+    if (!_connectionMatches(scope, token)) {
+      throw StateError('Connection changed');
+    }
+    Map<String, dynamic> response;
+    try {
+      response = await apiClient.fetchFocusWeek(timezone: timezone);
+    } on DioException catch (e) {
+      // Some Android zone aliases can be absent in the server's tzdata.
+      // Only a deliberate unsupported-zone reply permits a UTC reread.
+      if (timezone == 'UTC' ||
+          e.response?.statusCode != 400 ||
+          e.response?.data is! Map ||
+          (e.response?.data as Map)['error'] !=
+              'invalid input: invalid report timezone' ||
+          !_connectionMatches(scope, token)) {
+        rethrow;
+      }
+      response = await apiClient.fetchFocusWeek();
+    }
     // Prevent a slow response from an old server/account being shown after
     // the user switches connection or signs out while the report is loading.
     if (!_connectionMatches(scope, token)) {
       throw StateError('Connection changed');
     }
-    return FocusWeek.fromJson(response);
+    return FocusWeek.fromJson(response, requestedTimezone: timezone);
   }
 
   Future<String> completeFocusSession({

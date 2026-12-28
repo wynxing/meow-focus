@@ -1,14 +1,41 @@
 package focus
 
 import (
+	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/wynxing/meow-focus/server/internal/httpx"
 	"github.com/wynxing/meow-focus/server/internal/realtime"
 	"github.com/wynxing/meow-focus/server/internal/store"
 )
+
+var reportZonePattern = regexp.MustCompile(`^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)+$`)
+
+func reportTimezone(r *http.Request) (*time.Location, error) {
+	values, ok := r.URL.Query()["timezone"]
+	if !ok {
+		return time.UTC, nil
+	}
+	if len(values) != 1 {
+		return nil, fmt.Errorf("%w: invalid report timezone", store.ErrInvalidInput)
+	}
+	name := values[0]
+	if name == "UTC" {
+		return time.UTC, nil
+	}
+	if len(name) > 100 || !reportZonePattern.MatchString(name) || strings.HasPrefix(name, "posix/") || strings.HasPrefix(name, "right/") {
+		return nil, fmt.Errorf("%w: invalid report timezone", store.ErrInvalidInput)
+	}
+	location, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid report timezone", store.ErrInvalidInput)
+	}
+	return location, nil
+}
 
 func RegisterRoutes(mux *http.ServeMux, st store.Store, hub *realtime.Hub, nowFn func() time.Time) {
 	if nowFn == nil {
@@ -20,7 +47,12 @@ func RegisterRoutes(mux *http.ServeMux, st store.Store, hub *realtime.Hub, nowFn
 			httpx.WriteError(w, err)
 			return
 		}
-		week, err := st.GetFocusWeek(userID, nowFn())
+		location, err := reportTimezone(r)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		week, err := st.GetFocusWeekIn(userID, nowFn(), location)
 		if err != nil {
 			httpx.WriteError(w, err)
 			return

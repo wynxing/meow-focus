@@ -54,6 +54,9 @@ class FocusWeekSheet extends ConsumerWidget {
     final online = ref.watch(
       appControllerProvider.select((state) => state.isOnline),
     );
+    final waitingForOnline =
+        !online &&
+        ref.read(appControllerProvider.notifier).storage.load().isOnline;
     final report = ref.watch(_focusWeekProvider);
     return SafeArea(
       top: false,
@@ -100,7 +103,13 @@ class FocusWeekSheet extends ConsumerWidget {
                   alignment: Alignment.centerLeft,
                   child: InkTag(
                     color: AppTheme.risoPowderBlue.withValues(alpha: .65),
-                    child: Text(online ? '仅本人 · 在线记录' : '本机 · 演示模式'),
+                    child: Text(
+                      online
+                          ? '仅本人 · 在线记录'
+                          : waitingForOnline
+                          ? '线上记录 · 等待连接'
+                          : '本机 · 演示模式',
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -116,7 +125,10 @@ class FocusWeekSheet extends ConsumerWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              _failureMessage(error, online),
+                              _failureMessage(
+                                error,
+                                online || waitingForOnline,
+                              ),
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 12),
@@ -161,9 +173,22 @@ class _WeekReport extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 10),
       children: [
         Text(
-          '${_shortDate(week.days.first.date)} – ${_shortDate(week.days.last.date)} · UTC 日期',
+          '${_shortDate(week.days.first.date)} – ${_shortDate(week.days.last.date)} · ${week.timezone == 'UTC' ? 'UTC 日期' : '设备日期'}',
           style: const TextStyle(fontSize: 12, color: AppTheme.risoInk),
         ),
+        if (week.usedUtcFallback) ...[
+          const SizedBox(height: 5),
+          const Text(
+            '当前服务未返回设备时区统计，仍按 UTC 日期显示。',
+            style: TextStyle(fontSize: 11, color: AppTheme.risoInk),
+          ),
+        ] else if (week.timezone != 'UTC') ...[
+          const SizedBox(height: 5),
+          Text(
+            week.timezone,
+            style: const TextStyle(fontSize: 11, color: AppTheme.risoInk),
+          ),
+        ],
         const SizedBox(height: 12),
         Row(
           children: [
@@ -204,7 +229,9 @@ class _WeekReport extends StatelessWidget {
         ],
         const SizedBox(height: 14),
         Text(
-          online ? '按完成日期统计，只展示你的记录。' : '仅记录本机完整计时。快速结算演示不计入。',
+          online
+              ? '按完成日期统计，只展示你的记录；每日奖励规则不变。'
+              : '本机旧记录按 UTC 日期统计，不重标日期；快速结算演示不计入。',
           style: const TextStyle(fontSize: 11, color: AppTheme.risoInk),
         ),
       ],
