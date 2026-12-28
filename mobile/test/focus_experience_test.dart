@@ -46,12 +46,8 @@ class _AccountController extends AppController {
   _AccountController(
     ApiClient client, {
     bool online = true,
-    Future<String> Function()? reportTimezone,
-  }) : super(
-         apiClient: client,
-         storage: InMemorySessionStorage(),
-         reportTimezone: reportTimezone,
-       ) {
+    super.reportTimezone,
+  }) : super(apiClient: client, storage: InMemorySessionStorage()) {
     state = state.copyWith(isOnline: online);
     client.currentUserId = state.self.userId;
     client.authToken = 'test-account-token';
