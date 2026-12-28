@@ -226,7 +226,18 @@ jobs:
           set -euo pipefail
           evidence="$RUNNER_TEMP/meow-device-evidence"
           tools="$ANDROID_HOME/build-tools/35.0.0"
+          # The two generated Gradle projects produced different debug
+          # certificates on this hosted runner. Model a legitimate upgrade
+          # with one disposable test identity, never the production key.
+          # Re-sign only these ephemeral emulator APKs, not any published APK.
+          export MEOW_SMOKE_KEY_PASS="$(openssl rand -hex 24)"
+          keystore="$RUNNER_TEMP/meow-upgrade-test.p12"
+          trap 'rm -f "$keystore"' EXIT
+          keytool -genkeypair -storetype PKCS12 -keystore "$keystore"             -storepass:env MEOW_SMOKE_KEY_PASS -keypass:env MEOW_SMOKE_KEY_PASS             -alias meow-upgrade-test -keyalg RSA -keysize 2048 -validity 2             -dname 'CN=Meow Focus Emulator Acceptance' -noprompt
           for name in baseline candidate; do
+            "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/$name.apk" | tee "$evidence/$name-generated-debug-signature.txt"
+            "$tools/apksigner" sign --ks "$keystore" --ks-key-alias meow-upgrade-test               --ks-pass env:MEOW_SMOKE_KEY_PASS --key-pass env:MEOW_SMOKE_KEY_PASS               --out "$RUNNER_TEMP/$name-test-signed.apk" "$RUNNER_TEMP/$name.apk"
+            mv "$RUNNER_TEMP/$name-test-signed.apk" "$RUNNER_TEMP/$name.apk"
             "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/$name.apk" | tee "$evidence/$name-signature.txt"
             "$tools/aapt2" dump badging "$RUNNER_TEMP/$name.apk" | sed -n '1p' | tee "$evidence/$name-package.txt"
           done

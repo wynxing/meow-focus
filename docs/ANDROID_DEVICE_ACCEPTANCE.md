@@ -99,3 +99,12 @@ installation then returned exit status 1. Capture package manager stdout and
 stderr plus installed package diagnostics, and check both built APK names,
 version codes and signer digests before attempting the upgrade again. Do not
 use uninstall, allow-downgrade or signature bypass to count as an upgrade.
+
+Run 52303755307 proved both package names and version codes (16/17) are
+correct, but the generated Gradle debug certificates differ. Android correctly
+rejects replacing an installed package with a different signing identity.
+For this isolated test only, use a fresh random-password ephemeral keystore
+and explicitly sign both generated debug APKs with it. Verify both certificates
+and package metadata before install. Do not use any official key, disable Android
+signature checks, or distribute these test APKs. This tests same-signer upgrade
+behavior, not official release signing.
