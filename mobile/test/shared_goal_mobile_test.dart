@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meow_focus/core/account/secure_account_api.dart';
@@ -679,6 +680,7 @@ void main() {
       await _frame(tester);
       expect(find.text('暂停共同目标？'), findsOneWidget);
       expect(client.writes, hasLength(1));
+      client.loseAfter = true;
       await tester.tap(
         find.descendant(
           of: find.byType(AlertDialog),
@@ -687,8 +689,62 @@ void main() {
       );
       await _frame(tester);
       expect(client.writes.last.action, SharedGoalAction.pause);
+      expect(find.text('确认或重试上一笔'), findsOneWidget);
+      expect(own, findsNothing);
+      client.loseAfter = false;
+      await tester.tap(find.text('确认或重试上一笔'));
+      await _frame(tester);
+      expect(client.writes, hasLength(2));
+      expect(client.lookups, 1);
       expect(find.text('共同目标已暂停'), findsOneWidget);
       expect(own, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _frame(tester);
+    },
+  );
+  testWidgets(
+    'proposal dialog displays shared timezone and waits for explicit submit',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.view.physicalSize = tinyPhone;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const channel = MethodChannel('meow_focus/device');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => 'Asia/Shanghai');
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final client = _GoalClient();
+      final app = await _online(client, InMemorySessionStorage());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appControllerProvider.overrideWith((ref) => app)],
+          child: const MaterialApp(home: Scaffold(body: SharedGoalSheet())),
+        ),
+      );
+      await _frame(tester);
+      final propose = find.text('提出共同目标');
+      await tester.scrollUntilVisible(
+        propose,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(propose);
+      await _frame(tester);
+      expect(find.text('提议一起专注'), findsOneWidget);
+      expect(find.textContaining('双方将以 Asia/Shanghai'), findsOneWidget);
+      expect(client.writes, isEmpty);
+      await tester.tap(find.text('提出目标'));
+      await _frame(tester);
+      expect(client.writes.single.action, SharedGoalAction.propose);
+      expect(client.writes.single.timezone, 'Asia/Shanghai');
+      expect(client.writes.single.expectedRevision, 0);
+      expect(find.text('等待搭档同意'), findsOneWidget);
+      expect(find.textContaining('我的贡献'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await _frame(tester);
