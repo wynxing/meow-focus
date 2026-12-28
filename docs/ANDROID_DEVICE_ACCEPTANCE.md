@@ -119,3 +119,13 @@ top-right settings button: the script tapped its center. Select the actual
 settings button within that exact observed header (prefer an exact node),
 assert the server field is visible to prove the route, then proceed through
 notification and app widget checks.
+
+Run 52313986467 repeated the three core PASS assertions, but full package
+dump output did not contain a runtime notification permission row. An absent
+row is not proof of denial or absence of a manifest declaration. Verify the
+candidate APK declares `POST_NOTIFICATIONS`, then query the Android 15
+PackageManager `dumpsys package check-permission <permission> <package> 0`
+result directly (0 granted, -1 denied; unexpected output fails). Source:
+[AOSP Android 15 DumpHelper](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android15-release/services/core/java/com/android/server/pm/DumpHelper.java).
+No permission is granted or revoked by the test harness; it must still
+exercise the actual runtime permission dialog.

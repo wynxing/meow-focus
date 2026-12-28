@@ -92,11 +92,15 @@ def scroll_to(label, exact=False, attempts=10):
 
 
 def permission_granted():
-    info = adb("shell", "dumpsys", "package", PACKAGE)
-    match = re.search(r"android\.permission\.POST_NOTIFICATIONS:\s*granted=(true|false)", info)
-    if not match:
-        raise AssertionError("Missing runtime notification permission")
-    return match.group(1) == "true"
+    # Full dumpsys package output can omit the runtime-permission row while
+    # permission state is denied/uninitialized; query the actual Android 15
+    # PackageManager checkPermission result directly for emulator user 0.
+    # The candidate manifest declaration is independently verified in CI.
+    result = adb("shell", "dumpsys", "package", "check-permission",
+                 "android.permission.POST_NOTIFICATIONS", PACKAGE, "0").strip()
+    if result not in ("0", "-1"):
+        raise AssertionError(f"Unexpected Android permission check result: {result[:300]}")
+    return result == "0"
 
 
 def notification_settings():

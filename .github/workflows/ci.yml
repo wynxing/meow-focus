@@ -246,6 +246,8 @@ jobs:
           test -n "$baseline_digest" && test "$baseline_digest" = "$candidate_digest"
           grep -Fq "name='com.wynxing.meow_focus' versionCode='16'" "$evidence/baseline-package.txt"
           grep -Fq "name='com.wynxing.meow_focus' versionCode='17'" "$evidence/candidate-package.txt"
+          "$tools/aapt2" dump permissions "$RUNNER_TEMP/candidate.apk" | tee "$evidence/candidate-permissions.txt"
+          grep -Fq "android.permission.POST_NOTIFICATIONS" "$evidence/candidate-permissions.txt"
       - name: Exercise real installed application
         shell: bash
         run: |
