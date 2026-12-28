@@ -84,3 +84,10 @@ because `sdkmanager` was absent from PATH. Locate the SDK used by the Gradle
 build, add its command-line/platform/emulator tools, and if necessary install
 the pinned official Linux command-line tools 19.0 with checked repository
 checksum. This is still runner-only and does not change the candidate APK.
+
+Run 52293724749 successfully installed the emulator and Android 35 x86_64
+system image and invoked avdmanager. The emulator exited with unknown AVD
+name; the two tools did not agree on their AVD directory. Use an explicit
+runner-local ANDROID_AVD_HOME and AVD path, verify the ini/config files and
+both tools' device lists before boot. No application device assertion has
+executed yet.

@@ -180,7 +180,17 @@ jobs:
           # manager's exit status rather than treating that as a failure.
           (set +o pipefail; yes | "$cli/sdkmanager" --sdk_root="$sdk" --licenses >/dev/null)
           "$cli/sdkmanager" --sdk_root="$sdk" --install "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
-          echo no | "$cli/avdmanager" create avd --force --name meow-smoke --package "system-images;android-35;google_apis;x86_64" --device pixel_6
+          # Explicitly share the AVD home across cmdline tools and emulator
+          # versions; runner HOME / Android SDK defaults can differ.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/meow-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$cli/avdmanager" create avd --force --name meow-smoke --path "$ANDROID_AVD_HOME/meow-smoke.avd" --package "system-images;android-35;google_apis;x86_64" --device pixel_6
+          "$cli/avdmanager" list avd | tee "$evidence/avdmanager-list.txt"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee "$evidence/emulator-list.txt"
+          test -f "$ANDROID_AVD_HOME/meow-smoke.ini"
+          test -f "$ANDROID_AVD_HOME/meow-smoke.avd/config.ini"
+          grep -Fxq meow-smoke "$evidence/emulator-list.txt"
           nohup "$ANDROID_HOME/emulator/emulator" -avd meow-smoke -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -accel "$accel" > "$evidence/emulator.log" 2>&1 &
           emulator_pid=$!
           # Software emulation is normally far slower. Keep a bounded boot
