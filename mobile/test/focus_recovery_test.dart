@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meow_focus/core/models/focus_run.dart';
@@ -240,6 +238,42 @@ void main() {
       expect(timer.state.completedNotice, contains('10 金币'));
       timer.dispose();
       app.dispose();
+    },
+  );
+  test(
+    'online restart restores remaining time with the original owner and ID',
+    () async {
+      var now = DateTime.now().toUtc();
+      final storage = InMemorySessionStorage();
+      final api = _RecoveryClient(() => now);
+      final app = _OnlineApp(api, storage);
+      final timer = FocusTimerNotifier(
+        app: app,
+        soundService: NoopSoundService(),
+        now: () => now,
+      );
+      timer.selectPreset(10);
+      await timer.startDurable();
+      timer.dispose();
+      app.dispose();
+      now = now.add(const Duration(minutes: 3));
+      final app2 = _OnlineApp(api, storage);
+      final timer2 = FocusTimerNotifier(
+        app: app2,
+        soundService: NoopSoundService(),
+        now: () => now,
+      );
+      await _flush();
+      expect(timer2.state.isRunning, true);
+      expect(timer2.state.remainingSeconds, 420);
+      expect(api.starts, 1);
+      now = now.add(const Duration(minutes: 7));
+      timer2.syncClock();
+      await _flush();
+      expect(api.finishes, 1);
+      expect(storage.loadFocusRun(), isNull);
+      timer2.dispose();
+      app2.dispose();
     },
   );
   test(
