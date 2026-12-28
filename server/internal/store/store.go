@@ -21,6 +21,7 @@ var (
 	ErrNotCooling        = errors.New("couple is not in unbind cooling period")
 	ErrAlreadyOwned      = errors.New("decor item already owned")
 	ErrForbidden         = errors.New("forbidden")
+	ErrQuietNoteChanged  = errors.New("quiet note board changed")
 	ErrFocusRunning      = errors.New("another focus session is running")
 	ErrFocusNotDue       = errors.New("focus countdown has not elapsed")
 )
@@ -41,6 +42,7 @@ type PetResult struct {
 
 type Store interface {
 	GetQuietNotes(userID int64) (QuietNoteView, error)
+	CheckQuietNoteScope(userID, coupleID int64, revision *int64) error
 	ApplyQuietNote(userID int64, req QuietNoteCommand, clock func() time.Time) (QuietNoteReceipt, error)
 	GetQuietNoteReceipt(userID, coupleID int64, requestID string) (QuietNoteReceipt, error)
 	GetSharedGoal(userID int64, now time.Time) (SharedGoalView, error)

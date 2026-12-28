@@ -387,3 +387,46 @@ func disableQuietNotesTx(ctx context.Context, tx *sql.Tx, coupleID int64) error 
 	_, err := tx.ExecContext(ctx, `UPDATE quiet_note_boards SET revision=revision+1,a_enabled=false,b_enabled=false,window_revision=0 WHERE couple_id=$1 AND (a_enabled OR b_enabled)`, coupleID)
 	return err
 }
+
+// CheckQuietNoteScope revalidates membership, and optionally the exact board
+// revision, without inspecting any note content. A snapshot read before a
+// withdrawal, edit or unlink must not be serialized after this check detects
+// the change. As in any network API, an already authorized response in flight
+// cannot be recalled.
+func (m *MemoryStore) CheckQuietNoteScope(uid, coupleID int64, revision *int64) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	cp, _, err := m.activeCoupleLocked(uid)
+	if err != nil {
+		return err
+	}
+	if !goalMember(*cp, uid) || cp.ID != coupleID {
+		return ErrForbidden
+	}
+	if revision != nil && m.noteBoards[cp.ID].revision != *revision {
+		return ErrQuietNoteChanged
+	}
+	return nil
+}
+func (p *PostgresStore) CheckQuietNoteScope(uid, coupleID int64, revision *int64) error {
+	ctx := context.Background()
+	return p.withTx(ctx, func(tx *sql.Tx) error {
+		cp, _, err := p.activeCoupleAndCatTx(ctx, tx, uid, false)
+		if err != nil {
+			return err
+		}
+		if !goalMember(cp, uid) || cp.ID != coupleID {
+			return ErrForbidden
+		}
+		if revision != nil {
+			b, err := readQuietBoardTx(ctx, tx, cp.ID)
+			if err != nil {
+				return err
+			}
+			if b.revision != *revision {
+				return ErrQuietNoteChanged
+			}
+		}
+		return nil
+	})
+}
