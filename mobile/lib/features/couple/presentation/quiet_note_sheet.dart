@@ -12,7 +12,19 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/paper_ui.dart';
 
 final _noteProvider = FutureProvider.autoDispose<QuietNoteSnapshot>((ref) {
-  ref.watch(appControllerProvider);
+  final app = ref.watch(appControllerProvider.notifier);
+  // Unrelated timer, mood and shop state changes must not destroy a draft.
+  ref.watch(
+    appControllerProvider.select(
+      (_) => (app.currentGoalScope, app.goalAvailability),
+    ),
+  );
+  final lifecycle = WidgetsBinding.instance.lifecycleState;
+  if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+    return const QuietNoteSnapshot.unavailable(
+      SharedGoalAvailability.disconnected,
+    );
+  }
   return ref.read(quietNoteControllerProvider).fetch();
 });
 

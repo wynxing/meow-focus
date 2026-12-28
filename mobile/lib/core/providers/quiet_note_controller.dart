@@ -58,7 +58,7 @@ class QuietNoteController {
   bool isCurrent(QuietNoteSnapshot snapshot) =>
       snapshot.availability == SharedGoalAvailability.ready &&
       snapshot._scope != null &&
-      _current(snapshot._scope!);
+      _current(snapshot._scope);
   static bool _status(Object error, int status) =>
       error is DioException && error.response?.statusCode == status;
   static bool _jsonError(Object error, int status, String code) =>
