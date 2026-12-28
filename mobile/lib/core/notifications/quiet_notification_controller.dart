@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,7 +37,7 @@ class QuietNotificationController
   final QuietNotificationTransport _transport;
   final DateTime Function() _now;
   // Only ephemeral identity markers; no old scope or receipt retained.
-  final _seen = LinkedHashSet<int>();
+  final _seen = <int>{};
   SharedGoalScope? _scope;
   bool _background = false, _closed = false, _settingsBusy = false;
   int _generation = 0;

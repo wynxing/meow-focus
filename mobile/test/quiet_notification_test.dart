@@ -547,6 +547,12 @@ void main() {
   testWidgets(
     'small settings opens default off and requests OS only on explicit switch',
     (tester) async {
+      tester.view.physicalSize = tinyPhone;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final t = _Transport()..grant = false;
       final storage = InMemorySessionStorage();
       final app = AppController(storage: storage);
@@ -575,6 +581,8 @@ void main() {
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
       expect(find.textContaining('系统未允许通知'), findsOneWidget);
       t.grant = true;
+      await tester.ensureVisible(toggle);
+      await tester.pump();
       await tester.tap(toggle);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
