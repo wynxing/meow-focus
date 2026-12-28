@@ -11,23 +11,26 @@ import (
 )
 
 type MemoryStore struct {
-	mu             sync.RWMutex
-	nextUserID     int64
-	nextCoupleID   int64
-	nextCatID      int64
-	nextFocusID    int64
-	nextFeedLogID  int64
-	users          map[int64]*domain.User
-	couples        map[int64]*domain.Couple
-	userCouple     map[int64]int64
-	inviteIndex    map[string]int64
-	cats           map[int64]*domain.Cat
-	focusSessions  map[int64]*domain.FocusSession
-	shopCatalog    []domain.ShopItem
-	shopIndex      map[string]domain.ShopItem
-	inventory      map[int64]map[string]*domain.InventoryItem
-	feedingLogs    map[int64][]domain.FeedingLog
-	dualSyncCounts map[int64]int
+	mu                 sync.RWMutex
+	accountCredentials map[int64]AccountCredential
+	accountClaims      map[string]AccountClaim
+	accountSessions    map[string]AccountSession
+	nextUserID         int64
+	nextCoupleID       int64
+	nextCatID          int64
+	nextFocusID        int64
+	nextFeedLogID      int64
+	users              map[int64]*domain.User
+	couples            map[int64]*domain.Couple
+	userCouple         map[int64]int64
+	inviteIndex        map[string]int64
+	cats               map[int64]*domain.Cat
+	focusSessions      map[int64]*domain.FocusSession
+	shopCatalog        []domain.ShopItem
+	shopIndex          map[string]domain.ShopItem
+	inventory          map[int64]map[string]*domain.InventoryItem
+	feedingLogs        map[int64][]domain.FeedingLog
+	dualSyncCounts     map[int64]int
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -47,22 +50,25 @@ func NewMemoryStore() *MemoryStore {
 	}
 
 	return &MemoryStore{
-		nextUserID:     1,
-		nextCoupleID:   1,
-		nextCatID:      1,
-		nextFocusID:    1,
-		nextFeedLogID:  1,
-		users:          make(map[int64]*domain.User),
-		couples:        make(map[int64]*domain.Couple),
-		userCouple:     make(map[int64]int64),
-		inviteIndex:    make(map[string]int64),
-		cats:           make(map[int64]*domain.Cat),
-		focusSessions:  make(map[int64]*domain.FocusSession),
-		shopCatalog:    catalog,
-		shopIndex:      idx,
-		inventory:      make(map[int64]map[string]*domain.InventoryItem),
-		feedingLogs:    make(map[int64][]domain.FeedingLog),
-		dualSyncCounts: make(map[int64]int),
+		nextUserID:         1,
+		accountCredentials: make(map[int64]AccountCredential),
+		accountClaims:      make(map[string]AccountClaim),
+		accountSessions:    make(map[string]AccountSession),
+		nextCoupleID:       1,
+		nextCatID:          1,
+		nextFocusID:        1,
+		nextFeedLogID:      1,
+		users:              make(map[int64]*domain.User),
+		couples:            make(map[int64]*domain.Couple),
+		userCouple:         make(map[int64]int64),
+		inviteIndex:        make(map[string]int64),
+		cats:               make(map[int64]*domain.Cat),
+		focusSessions:      make(map[int64]*domain.FocusSession),
+		shopCatalog:        catalog,
+		shopIndex:          idx,
+		inventory:          make(map[int64]map[string]*domain.InventoryItem),
+		feedingLogs:        make(map[int64][]domain.FeedingLog),
+		dualSyncCounts:     make(map[int64]int),
 	}
 }
 
