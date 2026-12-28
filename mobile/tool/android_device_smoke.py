@@ -143,7 +143,13 @@ def open_pairing_settings(evidence):
         x1,y1,x2,y2 = map(int, re.findall(r"\d+", header.get("bounds", "")))
         adb("shell", "input", "tap", str(x1 + (x2-x1)*9//10), str(y1 + (y2-y1)//4))
         print("Tapped: 配对设置 (top-right in merged header)", flush=True)
-    present("后端 API 地址")
+    # Editable field semantics expose the actual text, not its visual label.
+    # The real captured pairing screen exposes a distinct back/title node and
+    # the login button; require both to distinguish it from the couple tab.
+    wait_for(lambda: (node_for(ui(), "配对设置", exact=True)
+                      and node_for(ui(), "返回", exact=True)
+                      and node_for(ui(), "连接并登录", exact=True)),
+             "pairing settings screen with back and login controls")
     screenshot(evidence, "05b-pairing-settings")
 
 

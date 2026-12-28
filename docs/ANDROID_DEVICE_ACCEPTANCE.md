@@ -129,3 +129,10 @@ result directly (0 granted, -1 denied; unexpected output fails). Source:
 [AOSP Android 15 DumpHelper](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android15-release/services/core/java/com/android/server/pm/DumpHelper.java).
 No permission is granted or revoked by the test harness; it must still
 exercise the actual runtime permission dialog.
+
+Run 52319247073 confirmed the candidate manifest requests notifications, the
+direct permission query and default-off check passed, and the actual
+settings top-right tap opened pairing settings. The guard expected the visual
+API-address label although the captured Android UI tree exposes the editable
+value instead. Verify the distinct pairing title, back and login controls
+from the actual final hierarchy before scrolling to notification settings.
