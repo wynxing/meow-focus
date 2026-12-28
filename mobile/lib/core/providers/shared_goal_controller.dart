@@ -49,7 +49,7 @@ class SharedGoalController {
   bool isCurrent(SharedGoalSnapshot snapshot) =>
       snapshot.availability == SharedGoalAvailability.ready &&
       snapshot._scope != null &&
-      _current(snapshot._scope!);
+      _current(snapshot._scope);
 
   static bool _jsonError(Object error, int status, String code) =>
       error is DioException &&

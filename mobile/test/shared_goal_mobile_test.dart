@@ -513,6 +513,7 @@ void main() {
       _GoalClient(uid: 3),
       _GoalClient(server: 'fixture-instance-two'),
       _GoalClient(cp: 10, cat: 12),
+      _GoalClient(partner: 3),
     ]) {
       app = await _online(changed, storage);
       final c = SharedGoalController(app);
