@@ -121,6 +121,28 @@ def permission_button(allow):
     adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 
 
+def open_pairing_settings(evidence):
+    # On the actual Android semantics tree the whole couple header is a
+    # single clickable node: title, demo badge and the top-right settings
+    # link. Center-tapping that merged bounds does not hit the settings link.
+    # Prefer an individual exact node, otherwise use the observed header's
+    # top-right button position and verify actual route before scrolling.
+    tree = ui()
+    bounds = node_for(tree, "配对设置", exact=True)
+    if bounds:
+        tap("配对设置", exact=True)
+    else:
+        header = next((node for node in tree.iter("node")
+                       if "我们的小屋记录" in node.get("content-desc", "")
+                       and "配对设置" in node.get("content-desc", "")), None)
+        assert header is not None, "Missing observed couple header"
+        x1,y1,x2,y2 = map(int, re.findall(r"\d+", header.get("bounds", "")))
+        adb("shell", "input", "tap", str(x1 + (x2-x1)*9//10), str(y1 + (y2-y1)//4))
+        print("Tapped: 配对设置 (top-right in merged header)", flush=True)
+    present("后端 API 地址")
+    screenshot(evidence, "05b-pairing-settings")
+
+
 def verify_notification_permission(evidence):
     # Fresh emulator / same debug upgrade: opening settings must not request
     # Android permission. Only an explicit personal/companion switch may ask.
@@ -128,7 +150,7 @@ def verify_notification_permission(evidence):
     assert notification_settings() == (False, False), "Notifications not default off"
     tap("我们")
     present("配对设置")
-    tap("配对设置")
+    open_pairing_settings(evidence)
     scroll_to("低打扰通知", exact=True)
     present("我的专注完成通知")
     assert not permission_granted()

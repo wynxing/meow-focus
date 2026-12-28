@@ -108,3 +108,14 @@ and explicitly sign both generated debug APKs with it. Verify both certificates
 and package metadata before install. Do not use any official key, disable Android
 signature checks, or distribute these test APKs. This tests same-signer upgrade
 behavior, not official release signing.
+
+Run 52308642751 verified the common temporary signing identity and passed the
+actual in-place upgrade (welcome setting retained), system Back from bottom
+tabs to room, and force-stop/relaunch of a local focus timer (original key
+and deadline retained). The notification test then failed to open settings,
+not to request permission. Final synthetic XML and screenshot show a merged
+Flutter accessibility header bounds containing the title, demo badge, and
+top-right settings button: the script tapped its center. Select the actual
+settings button within that exact observed header (prefer an exact node),
+assert the server field is visible to prove the route, then proceed through
+notification and app widget checks.
