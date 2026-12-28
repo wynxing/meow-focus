@@ -64,3 +64,17 @@ MEOW_COMPANION_FIXTURE_BIN=/tmp/meow-companion-fixture go test -run TestRealServ
 ```
 
 该测试启动独立内存 Go router 和临时 loopback TLS，测试进程仅信任该 fixture 的临时证书，纯 Go Windows 客户端实现连接实际服务端，另一个虚构“手机”客户端调用真实 start-recoverable/abort/解绑接口，验证搭档不能制造本人计时、自己的原截止不变、取消/冷静期及退出正确处理。另有固定时钟测试覆盖过期和回退。该临时 fixture 不进正式应用，不向 Windows 账户库或系统 CA 安装证书；正常 Windows EXE 永远使用系统信任根，不能绕过 TLS。
+
+### Windows 原生界面隔离验收工具
+
+`python3 package.py ../MeowFocus-Windows-Fixture-UI.zip --fixture-ui` 构建单独的三进程实验包：控制台启动器、专用虚构账户桌宠、仅本机临时 HTTPS 的真实后端。使用说明在 `README_FIXTURE.md`，正常包不包括这些二进制或 fixture 信任根。此工具不会安装系统证书或接入任何现网。
+
+在 Linux 上可额外编译无窗口的生命周期辅助程序并运行同样的真实启动/退出与虚构手机控制回归：
+
+```sh
+cd server
+go build -tags companion_fixture -o /tmp/meow-companion-fixture ./tool/companion_fixture
+cd ../desktop
+go build -o /tmp/meow-fixture-pethelper ./internal/companionfixture/testdata/pethelper
+MEOW_COMPANION_FIXTURE_BIN=/tmp/meow-companion-fixture MEOW_COMPANION_PET_HELPER_BIN=/tmp/meow-fixture-pethelper go test -race -run 'Test(IsolatedLauncher|FixtureHandshake|RealServerCompanion)' -v
+```

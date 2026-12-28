@@ -197,11 +197,14 @@ func coord(n int32) uintptr { return uintptr(int64(n)) }
 func main() {
 	runtime.LockOSThread()
 	if err := run(); err != nil {
-		messageBox.Call(0, uintptr(unsafe.Pointer(wide("桌宠原型无法启动或显示。请检查解压目录中的 assets 文件夹。\n"+err.Error()))), uintptr(unsafe.Pointer(wide("喵时 · 离线演示"))), 0x10)
+		messageBox.Call(0, uintptr(unsafe.Pointer(wide("桌宠原型无法启动或显示。请检查解压目录中的 assets 文件夹。\n"+err.Error()))), uintptr(unsafe.Pointer(wide(modeTitle("喵时 · 离线演示")))), 0x10)
 	}
 }
 
 func run() error {
+	if err := initTestUI(); err != nil {
+		return err
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -235,7 +238,7 @@ func run() error {
 		return err
 	}
 	p := resetPosition(work, side)
-	s.hwnd, _, _ = createWindow.Call(wsExLayered|wsExToolWindow|wsExNoActivate, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(wide("喵时 · 离线演示"))), wsPopup, coord(p.x), coord(p.y), side, side, 0, 0, instance, 0)
+	s.hwnd, _, _ = createWindow.Call(wsExLayered|wsExToolWindow|wsExNoActivate, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(wide(modeTitle("喵时 · 离线演示")))), wsPopup, coord(p.x), coord(p.y), side, side, 0, 0, instance, 0)
 	if s.hwnd == 0 {
 		return errors.New("无法创建透明小窗")
 	}
@@ -254,6 +257,7 @@ func run() error {
 	}
 	showWindow.Call(s.hwnd, 4) // SW_SHOWNOACTIVATE
 	s.startAnimation()
+	startTestUI(s)
 	for {
 		var m message
 		r, _, e := getMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)

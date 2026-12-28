@@ -18,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path, help="new ZIP path (never overwritten)")
     parser.add_argument("--go", default="go")
+    parser.add_argument("--fixture-ui", action="store_true", help="build separate loopback-only Windows acceptance kit")
     args = parser.parse_args()
     output = args.output.resolve()
     if output.suffix.lower() != ".zip" or output.exists():
@@ -25,12 +26,21 @@ def main():
     subprocess.run([os.sys.executable, str(HERE / "generate_rig.py"), "--check"], check=True)
     with tempfile.TemporaryDirectory(prefix="meow-windows-") as temp:
         root = Path(temp)
-        binary = root / "MeowFocus-Pet-Demo.exe"
         env = {**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"}
-        subprocess.run([args.go, "build", "-trimpath", "-ldflags", "-H windowsgui -s -w",
-                        "-o", str(binary), "."], check=True, cwd=HERE, env=env)
-        if binary.read_bytes()[:2] != b"MZ":
-            raise RuntimeError("expected Windows PE binary")
+        def build(binary, cwd, target, tags=None, gui=False):
+            cmd = [args.go, "build", "-trimpath"]
+            if tags:
+                cmd += ["-tags", tags]
+            cmd += ["-ldflags", "-H windowsgui -s -w" if gui else "-s -w", "-o", str(binary), target]
+            subprocess.run(cmd, check=True, cwd=cwd, env=env)
+            if binary.read_bytes()[:2] != b"MZ":
+                raise RuntimeError("expected Windows PE binary")
+        if args.fixture_ui:
+            build(root / "MeowFocus-FixturePet.exe", HERE, ".", "companion_ui_fixture", True)
+            build(root / "MeowFocus-FixtureLauncher.exe", HERE, "./cmd/companion_fixture_launcher", "companion_ui_fixture")
+            build(root / "MeowFocus-FixtureServer.exe", REPO / "server", "./tool/companion_fixture", "companion_fixture")
+        else:
+            build(root / "MeowFocus-Pet-Demo.exe", HERE, ".", gui=True)
         assets = root / "assets"
         assets.mkdir()
         for breed in BREEDS:
@@ -48,7 +58,7 @@ def main():
                     dest = assets / name
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(REPO / "mobile/assets/images/v2/cats" / name, dest)
-        shutil.copyfile(HERE / "README.md", root / "README.md")
+        shutil.copyfile(HERE / ("README_FIXTURE.md" if args.fixture_ui else "README.md"), root / "README.md")
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             shutil.copyfile(REPO / name, root / name)
         files = sorted(p for p in root.rglob("*") if p.is_file())

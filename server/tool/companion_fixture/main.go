@@ -6,12 +6,15 @@
 package main
 
 import (
+	"context"
+	"crypto/tls"
 	"encoding/json"
-	"encoding/pem"
 	"io"
 	"log/slog"
-	"net/http/httptest"
+	"net"
+	"net/http"
 	"os"
+	"time"
 
 	"github.com/wynxing/meow-focus/server/internal/account"
 	apphttp "github.com/wynxing/meow-focus/server/internal/http"
@@ -63,13 +66,36 @@ func run() error {
 		return err
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := httptest.NewTLSServer(apphttp.NewSecureRouter(logger, st, realtime.NewHub(logger), svc, fixtureServer, nil))
-	defer srv.Close()
-	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-	// Pipe output only; synthetic short-lived tokens never written to a file.
-	if err = json.NewEncoder(os.Stdout).Encode(map[string]string{"url": srv.URL, "cert": string(cert), "phone_a": tokenA, "phone_b": tokenB, "server_id": fixtureServer}); err != nil {
+	leaf, cert, err := ephemeralFixtureTLS(time.Now().UTC())
+	if err != nil {
 		return err
 	}
-	_, err = io.Copy(io.Discard, os.Stdin)
-	return err
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Handler: apphttp.NewSecureRouter(logger, st, realtime.NewHub(logger), svc, fixtureServer, nil),
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{leaf}},
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second,
+	}
+	defer listener.Close()
+	defer server.Close()
+	failures := make(chan error, 1)
+	go func() { failures <- server.Serve(tls.NewListener(listener, server.TLSConfig)) }()
+	url := "https://" + listener.Addr().String()
+	// Pipe output only; synthetic short-lived tokens never written to a file.
+	if err = json.NewEncoder(os.Stdout).Encode(map[string]string{"url": url, "cert": string(cert), "phone_a": tokenA, "phone_b": tokenB, "server_id": fixtureServer}); err != nil {
+		return err
+	}
+	eof := make(chan error, 1)
+	go func() { _, err := io.Copy(io.Discard, os.Stdin); eof <- err }()
+	select {
+	case err := <-eof:
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = server.Shutdown(ctx)
+		return err
+	case err := <-failures:
+		return err
+	}
 }

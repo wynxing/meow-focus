@@ -142,7 +142,7 @@ func (s *shell) showLogin() {
 	if y < work.top {
 		y = work.top
 	}
-	d.hwnd, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(wide("喵时 · 安全账号连接"))),
+	d.hwnd, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(wide(modeTitle("喵时 · 安全账号连接")))),
 		0x00C80000, coord(x), coord(y), coord(w), coord(h), s.hwnd, 0, instance, 0)
 	if d.hwnd == 0 {
 		s.loginDialog = nil
@@ -178,6 +178,7 @@ func (s *shell) showLogin() {
 	sendMessage.Call(d.name, 0x00C5, 64, 0)
 	sendMessage.Call(d.password, 0x00C5, 512, 0)
 	d.enableCredentials(false)
+	prepareTestLogin(d)
 	showWindow.Call(d.hwnd, 5)
 	setForegroundWindow.Call(d.hwnd)
 	setFocus.Call(d.server)
@@ -207,9 +208,10 @@ func (d *loginDialog) begin(login bool) {
 		name = readEdit(d.name, 64)
 		password = []byte(readEdit(d.password, 512))
 		textFor(d.password, "")
-		if name == "" || len(password) == 0 {
+		if name == "" || len(password) == 0 || !allowLoginInput(name, password) {
 			clear(password)
-			textFor(d.status, "请输入账号和密码。")
+			textFor(d.status, "请输入有效账号和密码。")
+			restoreTestPassword(d)
 			return
 		}
 	}
@@ -232,7 +234,7 @@ func (d *loginDialog) begin(login bool) {
 		if login {
 			res.connection, res.err = endpoint.login(ctx, endpoint.serverID, name, password)
 		} else {
-			res.endpoint, res.err = probeCompanion(ctx, raw, "")
+			res.endpoint, res.err = probeUI(ctx, raw)
 		}
 		out <- res
 		postMessage.Call(hwnd, wmAuthResult, 0, 0)
@@ -241,7 +243,8 @@ func (d *loginDialog) begin(login bool) {
 func (d *loginDialog) result(res loginResult) {
 	d.busy = false
 	d.cancel = nil
-	setEnabled(d.server, true)
+	restoreTestPassword(d)
+	setEnabled(d.server, allowServerEdit())
 	setEnabled(d.probe, true)
 	if res.err != nil {
 		d.endpoint = nil
@@ -476,6 +479,10 @@ func (s *shell) disconnectCompanion() {
 	}()
 }
 func (s *shell) displayLines() (string, string) {
+	a, b := s.rawDisplayLines()
+	return modeStatus(a), b
+}
+func (s *shell) rawDisplayLines() (string, string) {
 	if s.connection == nil {
 		if s.syncNotice != "" {
 			return "喵时 · 离线演示", s.syncNotice
