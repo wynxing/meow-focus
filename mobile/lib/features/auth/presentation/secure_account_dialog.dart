@@ -152,11 +152,12 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
         setState(() => _error = '账号已就绪，请使用刚设置的密码登录。');
       }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(
           () =>
               _error = error is AccountFailure ? error.message : '认证失败，请稍后重试。',
         );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -291,12 +291,13 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                                                 .read(appControllerProvider)
                                                 .serverUrl;
                                             setState(() => _connecting = false);
-                                            if (msg != null)
+                                            if (msg != null) {
                                               ScaffoldMessenger.of(
                                                 context,
                                               ).showSnackBar(
                                                 SnackBar(content: Text(msg)),
                                               );
+                                            }
                                           },
                                   ),
                                 ),
@@ -319,11 +320,12 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                                         controller.disconnectToDemo();
                                         msg = '已切回本地演示模式';
                                       }
-                                      if (context.mounted)
+                                      if (context.mounted) {
                                         ScaffoldMessenger.of(context)
                                             .showSnackBar(
                                               SnackBar(content: Text(msg)),
                                             );
+                                      }
                                     },
                                   ),
                                 ],

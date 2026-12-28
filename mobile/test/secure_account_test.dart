@@ -118,12 +118,14 @@ void main() {
     final fixture = _Adapter((r) {
       if (r.uri.path == '/healthz') return _health();
       if (r.uri.path.endsWith('/login')) return _json(_sessionJson());
-      if (r.uri.path.endsWith('/refresh'))
+      if (r.uri.path.endsWith('/refresh')) {
         return _json(_sessionJson(uid: 8, access: 'C', refresh: 'D'));
-      if (r.uri.path.endsWith('/me'))
+      }
+      if (r.uri.path.endsWith('/me')) {
         return _json({
           'user': {'id': 7, 'nickname': '旧猫主'},
         });
+      }
       return _json({}, 404);
     });
     dio.httpClientAdapter = fixture;
@@ -282,21 +284,24 @@ void main() {
     accountDio.httpClientAdapter = _Adapter((request) {
       if (request.uri.path == '/healthz') return _health();
       if (request.uri.path.endsWith('/login')) return _json(_sessionJson());
-      if (request.uri.path.endsWith('/me'))
+      if (request.uri.path.endsWith('/me')) {
         return _json({
           'user': {'id': 7, 'nickname': '老猫主', 'coins': 137},
         });
+      }
       if (request.uri.path.endsWith('/logout')) return _json({}, 204);
       return _json({}, 404);
     });
     final business = ApiClient();
     business.dio.httpClientAdapter = _Adapter((request) {
-      if (request.uri.path.endsWith('/dashboard'))
+      if (request.uri.path.endsWith('/dashboard')) {
         return _json({'error': 'no active couple'}, 422);
-      if (request.uri.path.endsWith('/me'))
+      }
+      if (request.uri.path.endsWith('/me')) {
         return _json({
           'user': {'id': 7, 'nickname': '老猫主', 'coins': 137},
         });
+      }
       return _json({'items': []});
     });
     final controller = AppController(

@@ -343,8 +343,9 @@ class SecureAccountApi {
         },
       ),
     );
-    if (en.userId != session.userId)
+    if (en.userId != session.userId) {
       throw const AccountFailure('different_server');
+    }
     return en;
   }
 

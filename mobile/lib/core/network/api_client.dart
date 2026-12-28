@@ -157,8 +157,9 @@ class ApiClient {
         throw const AccountFailure('different_server');
       }
       final fresh = await _freshAccount(original, generation);
-      if (generation != _accountGeneration)
+      if (generation != _accountGeneration) {
         throw const AccountFailure('different_server');
+      }
       options.headers['Authorization'] = 'Bearer ${fresh.accessToken}';
       options.followRedirects = false;
       options.maxRedirects = 0;
@@ -229,8 +230,9 @@ class ApiClient {
   static String describeError(Object error) {
     if (error is AccountFailure) return error.message;
     if (error is DioException) {
-      if (error.error is AccountFailure)
+      if (error.error is AccountFailure) {
         return (error.error as AccountFailure).message;
+      }
       if (error.response?.statusCode == 401) {
         return '登录状态已失效，请重新连接登录';
       }

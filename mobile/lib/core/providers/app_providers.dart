@@ -671,11 +671,13 @@ class AppController extends StateNotifier<AppViewState> {
       session,
       refresh: (current) async {
         final refreshed = await api.refresh(current);
-        if (_disposed || epoch != _connectionEpoch)
+        if (_disposed || epoch != _connectionEpoch) {
           throw const AccountFailure('different_server');
+        }
         await accountVault.write(refreshed);
-        if (_disposed || epoch != _connectionEpoch)
+        if (_disposed || epoch != _connectionEpoch) {
           throw const AccountFailure('different_server');
+        }
         return refreshed;
       },
       onInvalid: () {
@@ -715,8 +717,9 @@ class AppController extends StateNotifier<AppViewState> {
   ) async {
     final session = apiClient.accountSession;
     final api = _secureApi;
-    if (session == null || api == null)
+    if (session == null || api == null) {
       throw const AccountFailure('session_expired');
+    }
     final epoch = _connectionEpoch;
     final enrollment = await api.changePassword(
       session,
@@ -763,12 +766,14 @@ class AppController extends StateNotifier<AppViewState> {
       await accountVault.clear();
       await storage.setOfflineDemo();
     } catch (_) {
-      if (!_disposed && epoch == _connectionEpoch)
+      if (!_disposed && epoch == _connectionEpoch) {
         _secureOffline('本机登录凭据未能清除，请重试。');
+      }
       return '本机登录凭据未能清除，请重试。';
     }
-    if (!_disposed && epoch == _connectionEpoch)
+    if (!_disposed && epoch == _connectionEpoch) {
       _secureOffline(revoked ? '已退出账号，当前为本地演示。' : '已清除本机登录；服务端会话未确认撤销。');
+    }
     return revoked ? '已退出安全账号' : '已清除本机登录，未确认服务端退出。';
   }
 
@@ -1140,8 +1145,9 @@ class AppController extends StateNotifier<AppViewState> {
     final updatedInv = [...state.inventory];
     final idx = updatedInv.indexWhere((e) => e.itemId == itemId);
     if (idx >= 0) {
-      if (item.category == 'decor' || item.category == 'toy')
+      if (item.category == 'decor' || item.category == 'toy') {
         return '这项小屋物品已经拥有了';
+      }
       updatedInv[idx] = updatedInv[idx].copyWith(
         quantity: updatedInv[idx].quantity + 1,
       );
