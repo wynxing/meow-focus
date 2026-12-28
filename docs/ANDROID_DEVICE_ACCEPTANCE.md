@@ -77,3 +77,10 @@ runner capability and try the officially documented software `-accel off`
 mode when the hosted runner has no usable /dev/kvm. Keep boot timeout bounded,
 retain diagnostics and require actual device assertions to pass. Neither a
 software-emulator attempt nor an APK build alone certifies installed behavior.
+
+Run 52288881727 confirmed that this runner actually has `/dev/kvm` and AMD
+virtualization support; the local permission fix worked. Boot did not begin
+because `sdkmanager` was absent from PATH. Locate the SDK used by the Gradle
+build, add its command-line/platform/emulator tools, and if necessary install
+the pinned official Linux command-line tools 19.0 with checked repository
+checksum. This is still runner-only and does not change the candidate APK.

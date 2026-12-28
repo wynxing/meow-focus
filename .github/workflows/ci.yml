@@ -147,8 +147,40 @@ jobs:
             fi
           fi
           echo "Android emulator acceleration: $accel" | tee -a "$evidence/runner-capabilities.txt"
-          sdkmanager --install "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
-          echo no | avdmanager create avd --force --name meow-smoke --package "system-images;android-35;google_apis;x86_64" --device pixel_6
+          # Gradle already built both APKs with an Android SDK. Resolve that
+          # exact SDK even on runners that do not export its command-line tools.
+          sdk="$(sed -n 's/^sdk.dir=//p' mobile/android/local.properties | head -n1)"
+          sdk="${sdk:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}}"
+          test -n "$sdk" && test -d "$sdk"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          echo "SDK root: $sdk" | tee -a "$evidence/runner-capabilities.txt"
+          cli=""
+          for path in "$sdk/cmdline-tools/latest/bin" "$sdk"/cmdline-tools/*/bin; do
+            if [ -x "$path/sdkmanager" ] && [ -x "$path/avdmanager" ]; then
+              cli="$path"
+              break
+            fi
+          done
+          if [ -z "$cli" ]; then
+            # Official Linux command-line tools 19.0, checksum from the
+            # Android SDK repository2-1.xml metadata. No external actions.
+            archive="$RUNNER_TEMP/android-cli.zip"
+            curl --fail --location --retry 2 --max-time 300 -o "$archive"               https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+            echo "5fdcc763663eefb86a5b8879697aa6088b041e70  $archive" | sha1sum -c -
+            mkdir -p "$sdk/cmdline-tools/19.0"
+            unzip -q "$archive" -d "$RUNNER_TEMP/android-cli"
+            cp -a "$RUNNER_TEMP/android-cli/cmdline-tools/." "$sdk/cmdline-tools/19.0/"
+            cli="$sdk/cmdline-tools/19.0/bin"
+          fi
+          export PATH="$cli:$sdk/platform-tools:$sdk/emulator:$PATH"
+          printf '%s\n%s\n%s\n' "$cli" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+          "$cli/sdkmanager" --sdk_root="$sdk" --version
+          # `yes` closes with SIGPIPE when sdkmanager finishes; check the
+          # manager's exit status rather than treating that as a failure.
+          (set +o pipefail; yes | "$cli/sdkmanager" --sdk_root="$sdk" --licenses >/dev/null)
+          "$cli/sdkmanager" --sdk_root="$sdk" --install "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+          echo no | "$cli/avdmanager" create avd --force --name meow-smoke --package "system-images;android-35;google_apis;x86_64" --device pixel_6
           nohup "$ANDROID_HOME/emulator/emulator" -avd meow-smoke -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -accel "$accel" > "$evidence/emulator.log" 2>&1 &
           emulator_pid=$!
           # Software emulation is normally far slower. Keep a bounded boot
