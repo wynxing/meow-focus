@@ -31,9 +31,19 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
   final _code = TextEditingController();
   final _oldPassword = TextEditingController();
   final _confirmPassword = TextEditingController();
+  final _passwordFieldKey = GlobalKey();
+  final _confirmFieldKey = GlobalKey();
   late _AccountAction _action;
   bool _busy = false;
   String? _error;
+  String? _passwordError;
+  AccountPasswordPolicy? _policy;
+  bool _loadingPolicy = false;
+  bool _policyFailed = false;
+  bool _attempted = false;
+  bool _showPassword = false;
+  bool _showConfirm = false;
+  bool _showOldPassword = false;
 
   @override
   void initState() {
@@ -41,7 +51,126 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
     _action = widget.online
         ? _AccountAction.changePassword
         : _AccountAction.login;
+    if (_action == _AccountAction.changePassword) _loadPolicy();
   }
+
+  Future<void> _loadPolicy() async {
+    if (_loadingPolicy || _policy != null) return;
+    setState(() {
+      _loadingPolicy = true;
+      _policyFailed = false;
+    });
+    try {
+      final policy = await widget.controller.passwordPolicyForServer(
+        widget.serverUrl,
+      );
+      if (mounted) setState(() => _policy = policy);
+    } catch (_) {
+      if (mounted) setState(() => _policyFailed = true);
+    } finally {
+      if (mounted) setState(() => _loadingPolicy = false);
+    }
+  }
+
+  void _edited({bool password = false}) {
+    setState(() {
+      _error = null;
+      if (password) _passwordError = null;
+    });
+  }
+
+  String? get _confirmationError {
+    if (_confirmPassword.text.isEmpty) {
+      return _attempted ? '请再次输入新密码。' : null;
+    }
+    return _password.text == _confirmPassword.text ? null : '两次输入的新密码不一致。';
+  }
+
+  String? get _localPasswordError {
+    final policy = _policy;
+    if (policy == null || policy == AccountPasswordPolicy.unknown) return null;
+    if (_password.text.isEmpty && !_attempted) return null;
+    final n = _password.text.runes.length;
+    if (n < policy.minLength) return '密码至少 ${policy.minLength} 个字符。';
+    if (n > 128) return '密码最多 128 个字符。';
+    if (policy.requiresLetterAndDigit && !policy.hasLetter(_password.text)) {
+      return '密码缺少英文字母。';
+    }
+    if (policy.requiresLetterAndDigit && !policy.hasDigit(_password.text)) {
+      return '密码缺少数字。';
+    }
+    return null;
+  }
+
+  Widget _rule(String label, bool ok) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(
+        children: [
+          Icon(
+            ok ? Icons.check_circle_outline : Icons.radio_button_unchecked,
+            size: 16,
+            color: ok ? colors.primary : colors.onSurfaceVariant,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _passwordRules() {
+    final policy = _policy;
+    if (_loadingPolicy) return const Text('正在确认服务器密码规则…');
+    if (_policyFailed) {
+      return Row(
+        children: [
+          const Expanded(child: Text('无法获取密码规则。')),
+          TextButton(onPressed: _loadPolicy, child: const Text('重试')),
+        ],
+      );
+    }
+    if (policy == null || policy == AccountPasswordPolicy.unknown) {
+      return const Text('服务器密码规则暂不受支持，请更新应用。');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _rule(
+          '${policy.minLength}～128 个字符',
+          policy.validLength(_password.text),
+        ),
+        if (policy.requiresLetterAndDigit) ...[
+          _rule('至少一个英文字母', policy.hasLetter(_password.text)),
+          _rule('至少一个数字', policy.hasDigit(_password.text)),
+          const Text('大写字母和符号可选，越长越安全。'),
+        ],
+        const Text('常见或泄漏密码会被拒绝，如 password123。'),
+      ],
+    );
+  }
+
+  void _revealField(GlobalKey key) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = key.currentContext;
+      if (mounted && context != null) {
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 160),
+          alignment: 0.2,
+        );
+      }
+    });
+  }
+
+  Widget _visibility(bool visible, VoidCallback toggle) => IconButton(
+    tooltip: visible ? '隐藏密码' : '显示密码',
+    onPressed: _busy ? null : toggle,
+    icon: Icon(visible ? Icons.visibility_off : Icons.visibility),
+  );
 
   @override
   void dispose() {
@@ -57,10 +186,15 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
     setState(() {
       _action = value;
       _error = null;
+      _passwordError = null;
+      _attempted = false;
+      _showPassword = false;
+      _showConfirm = false;
       _password.clear();
       _confirmPassword.clear();
       _code.clear();
     });
+    if (value != _AccountAction.login) _loadPolicy();
   }
 
   Future<void> _showRecovery(AccountEnrollment enrollment) async {
@@ -111,14 +245,42 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
 
   Future<void> _submit() async {
     if (_busy) return;
-    if (_action != _AccountAction.login &&
-        _password.text != _confirmPassword.text) {
-      setState(() => _error = '两次输入的新密码不一致。');
-      return;
+    if (_action != _AccountAction.login) {
+      setState(() {
+        _attempted = true;
+        _error = null;
+      });
+      final policy = _policy;
+      if (policy == null || policy == AccountPasswordPolicy.unknown) {
+        setState(() => _error = '请先确认服务器密码规则。');
+        return;
+      }
+      if (!policy.allows(_password.text)) {
+        _revealField(_passwordFieldKey);
+        return;
+      }
+      if (_confirmationError != null) {
+        _revealField(_confirmFieldKey);
+        return;
+      }
+      if (_action == _AccountAction.changePassword &&
+          _oldPassword.text.isEmpty) {
+        setState(() => _error = '请输入当前密码。');
+        return;
+      }
+      if (_action != _AccountAction.changePassword &&
+          _code.text.trim().isEmpty) {
+        setState(
+          () =>
+              _error = _action == _AccountAction.claim ? '请输入邀请码。' : '请输入恢复码。',
+        );
+        return;
+      }
     }
     setState(() {
       _busy = true;
       _error = null;
+      _passwordError = null;
     });
     try {
       if (_action == _AccountAction.login) {
@@ -166,10 +328,16 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
       }
     } catch (error) {
       if (mounted) {
-        setState(
-          () =>
-              _error = error is AccountFailure ? error.message : '认证失败，请稍后重试。',
-        );
+        final passwordRejected =
+            error is AccountFailure && error.code == 'password_policy';
+        setState(() {
+          if (error is AccountFailure && error.code == 'password_policy') {
+            _passwordError = error.message;
+          } else {
+            _error = error is AccountFailure ? error.message : '认证失败，请稍后重试。';
+          }
+        });
+        if (passwordRejected) _revealField(_passwordFieldKey);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -239,7 +407,7 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
                               : (_) => _select(_AccountAction.login),
                         ),
                         ChoiceChip(
-                          label: const Text('认领 / 新邀请'),
+                          label: const Text('邀请码注册'),
                           selected: _action == _AccountAction.claim,
                           onSelected: _busy
                               ? null
@@ -255,16 +423,17 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
                       ],
                     ),
                   if (_action == _AccountAction.claim)
-                    const Text('请向管理员获取一次性账号邀请。旧用户认领后原共养记录保留，配对码不是账号邀请。'),
+                    const Text('输入管理员发放的一次性邀请码。配对码不能用于注册；认领旧账号会保留原共养记录。'),
                   if (_action == _AccountAction.recover)
                     const Text('输入先前安全保存的一次性恢复码。成功后旧登录会话将被撤销。'),
                   if (change)
-                    const Text('更新密码会撤销所有旧登录，并生成新的恢复码。若仅需更换恢复码，可再次填写当前密码。'),
+                    const Text('更新密码会撤销所有旧登录，并生成新的恢复码。当前密码符合新规则时也可再次使用。'),
                   const SizedBox(height: 8),
                   if (!change)
                     TextField(
                       controller: _login,
                       enabled: !_busy,
+                      onChanged: (_) => _edited(),
                       autocorrect: false,
                       autofillHints: const [AutofillHints.username],
                       decoration: const InputDecoration(labelText: '登录名'),
@@ -273,28 +442,40 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
                     TextField(
                       controller: _oldPassword,
                       enabled: !_busy,
-                      obscureText: true,
+                      onChanged: (_) => _edited(),
+                      obscureText: !_showOldPassword,
                       enableSuggestions: false,
                       autocorrect: false,
-                      decoration: const InputDecoration(labelText: '当前密码'),
+                      decoration: InputDecoration(
+                        labelText: '当前密码',
+                        suffixIcon: _visibility(
+                          _showOldPassword,
+                          () => setState(
+                            () => _showOldPassword = !_showOldPassword,
+                          ),
+                        ),
+                      ),
                     ),
                   if (!change && !signIn)
                     TextField(
                       controller: _code,
                       enabled: !_busy,
+                      onChanged: (_) => _edited(),
                       obscureText: true,
                       enableSuggestions: false,
                       autocorrect: false,
                       decoration: InputDecoration(
                         labelText: _action == _AccountAction.claim
-                            ? '管理员邀请 / 认领码'
+                            ? '邀请码 / 认领码'
                             : '恢复码',
                       ),
                     ),
                   TextField(
+                    key: _passwordFieldKey,
                     controller: _password,
                     enabled: !_busy,
-                    obscureText: true,
+                    onChanged: (_) => _edited(password: true),
+                    obscureText: !_showPassword,
                     enableSuggestions: false,
                     autocorrect: false,
                     autofillHints: [
@@ -303,18 +484,43 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
                           : AutofillHints.newPassword,
                     ],
                     decoration: InputDecoration(
-                      labelText: signIn ? '密码' : '新密码（至少15字符）',
+                      labelText: signIn ? '密码' : '新密码',
+                      suffixIcon: _visibility(
+                        _showPassword,
+                        () => setState(() => _showPassword = !_showPassword),
+                      ),
+                      errorText: !signIn
+                          ? (_passwordError ?? _localPasswordError)
+                          : null,
+                      errorMaxLines: 2,
                     ),
                   ),
-                  if (!signIn)
+                  if (!signIn) ...[
+                    const SizedBox(height: 6),
+                    _passwordRules(),
                     TextField(
+                      key: _confirmFieldKey,
                       controller: _confirmPassword,
                       enabled: !_busy,
-                      obscureText: true,
+                      onChanged: (_) => _edited(),
+                      obscureText: !_showConfirm,
                       enableSuggestions: false,
                       autocorrect: false,
-                      decoration: const InputDecoration(labelText: '再次输入新密码'),
+                      decoration: InputDecoration(
+                        labelText: '再次输入新密码',
+                        suffixIcon: _visibility(
+                          _showConfirm,
+                          () => setState(() => _showConfirm = !_showConfirm),
+                        ),
+                        errorText: _confirmationError,
+                        helperText:
+                            _confirmPassword.text.isNotEmpty &&
+                                _confirmPassword.text == _password.text
+                            ? '两次密码一致'
+                            : null,
+                      ),
                     ),
+                  ],
                   if (widget.allowClearLocal && !widget.online)
                     TextButton(
                       onPressed: _busy ? null : _clearLocal,

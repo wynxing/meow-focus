@@ -114,6 +114,39 @@ void main() {
     expect(mismatch.requests.length, 1);
   });
 
+  test('password policy is negotiated and reason codes are specific', () async {
+    for (final value in [null, 'v2', 'v3']) {
+      final dio = Dio();
+      dio.httpClientAdapter = _Adapter((r) {
+        if (r.uri.path == '/healthz') {
+          return _json({
+            'status': 'ok',
+            'auth_mode': 'account',
+            'server_id': _instance,
+            if (value != null) 'password_policy': value,
+          });
+        }
+        return _json({'error': 'password_policy', 'reason': 'common'}, 400);
+      });
+      final api = await SecureAccountApi.connect(_base, dio: dio);
+      expect(api.passwordPolicy, AccountPasswordPolicy.fromHealth(value));
+      expect(api.passwordPolicy.allows('luna7cat'), value == 'v2');
+      if (value == 'v2') {
+        expect(api.passwordPolicy.allows('lettersOnly'), false);
+        expect(api.passwordPolicy.allows('87654321'), false);
+        expect(api.passwordPolicy.allows('a1short'), false);
+      }
+      await expectLater(
+        api.claim('fixture', 'password123', _token('C')),
+        throwsA(
+          isA<AccountFailure>()
+              .having((e) => e.reason, 'reason', 'common')
+              .having((e) => e.message, 'message', '这个密码太常见或曾泄漏，请换一个。'),
+        ),
+      );
+    }
+  });
+
   test('secure transport pins origin, refuses redirects and scopes refresh to the original account', () async {
     final dio = Dio();
     final fixture = _Adapter((r) {

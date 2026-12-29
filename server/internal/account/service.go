@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -32,14 +33,53 @@ const (
 )
 
 var ErrInvalidCredentials = errors.New("invalid credentials or expired authorization")
-var ErrPasswordPolicy = errors.New("choose a password of 15 to 128 characters that is not a common password")
+
+// PasswordPolicyVersion is advertised by the secure health endpoint so clients
+// never show a shorter minimum for an older server.
+const PasswordPolicyVersion = "v2"
+const PasswordMinLength = 8
+const PasswordMaxLength = 128
+
+var ErrPasswordPolicy = errors.New("password violates policy")
+var ErrPasswordTooShort = fmt.Errorf("%w: too short", ErrPasswordPolicy)
+var ErrPasswordTooLong = fmt.Errorf("%w: too long", ErrPasswordPolicy)
+var ErrPasswordLetter = fmt.Errorf("%w: missing ASCII letter", ErrPasswordPolicy)
+var ErrPasswordDigit = fmt.Errorf("%w: missing ASCII digit", ErrPasswordPolicy)
+var ErrPasswordCommon = fmt.Errorf("%w: common or compromised password", ErrPasswordPolicy)
+var ErrPasswordEncoding = fmt.Errorf("%w: invalid encoding", ErrPasswordPolicy)
+
+// PasswordPolicyReason is safe to return only for checks on a password the
+// caller has just supplied for enrollment/replacement, never for login checks.
+func PasswordPolicyReason(e error) string {
+	switch {
+	case errors.Is(e, ErrPasswordTooShort):
+		return "too_short"
+	case errors.Is(e, ErrPasswordTooLong):
+		return "too_long"
+	case errors.Is(e, ErrPasswordLetter):
+		return "missing_letter"
+	case errors.Is(e, ErrPasswordDigit):
+		return "missing_digit"
+	case errors.Is(e, ErrPasswordCommon):
+		return "common"
+	case errors.Is(e, ErrPasswordEncoding):
+		return "invalid_encoding"
+	default:
+		return "invalid"
+	}
+}
+
 var ErrLoginPolicy = errors.New("login name must contain 3 to 64 ASCII letters, digits, periods, underscores or hyphens")
 var ErrBusy = errors.New("authentication temporarily busy")
 var loginPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
 
 // A small local baseline only; deployment must supply a maintained compromised-password blocklist.
 var commonPasswords = map[string]bool{
-	"passwordpassword": true, "password123456789": true, "123456789012345": true,
+	"passwordpassword": true, "password": true, "password1": true, "password123": true,
+	"qwerty123": true, "qwerty1234": true, "abc12345": true, "abc123456": true,
+	"12345678": true, "123456789": true, "1234567890": true, "a12345678": true,
+	"admin123": true, "admin1234": true, "letmein1": true, "meowfocus1": true,
+	"11111111": true, "00000000": true, "abcd1234": true, "password123456789": true, "123456789012345": true,
 	"1234567890123456": true, "qwertyuiopasdfgh": true, "administrator123": true,
 	"letmeinletmein123": true, "meowfocusmeowfocus": true, "abcdefghijklmnop": true,
 }
@@ -110,9 +150,29 @@ func normalizeLogin(raw string) (string, error) {
 	return login, nil
 }
 func checkPassword(p string) error {
+	if !utf8.ValidString(p) {
+		return ErrPasswordEncoding
+	}
 	n := utf8.RuneCountInString(p)
-	if !utf8.ValidString(p) || n < 15 || n > 128 || len(p) > 512 || strings.TrimSpace(p) == "" || commonPasswords[strings.ToLower(p)] {
-		return ErrPasswordPolicy
+	if n < PasswordMinLength {
+		return ErrPasswordTooShort
+	}
+	if n > PasswordMaxLength || len(p) > 512 {
+		return ErrPasswordTooLong
+	}
+	if commonPasswords[strings.ToLower(p)] {
+		return ErrPasswordCommon
+	}
+	letter, digit := false, false
+	for _, r := range p {
+		letter = letter || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')
+		digit = digit || ('0' <= r && r <= '9')
+	}
+	if !letter {
+		return ErrPasswordLetter
+	}
+	if !digit {
+		return ErrPasswordDigit
 	}
 	return nil
 }
@@ -409,8 +469,11 @@ func NewWithBlocklist(st store.AccountStore, clock func() time.Time, reader io.R
 	return s, nil
 }
 func (s *Service) hashPassword(password string) (string, error) {
+	if e := checkPassword(password); e != nil {
+		return "", e
+	}
 	if _, denied := s.blocklist[strings.ToLower(password)]; denied {
-		return "", ErrPasswordPolicy
+		return "", ErrPasswordCommon
 	}
 	return makeHash(password)
 }

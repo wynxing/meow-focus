@@ -776,6 +776,13 @@ class AppController extends StateNotifier<AppViewState> {
     return secureConnector(normalized, expectedServerId: expected);
   }
 
+  Future<AccountPasswordPolicy> passwordPolicyForServer(
+    String serverUrl,
+  ) async {
+    final api = await _connectSecure(serverUrl);
+    return api.passwordPolicy;
+  }
+
   Future<AccountEnrollment> enrollSecureAccount({
     required String serverUrl,
     required String login,
