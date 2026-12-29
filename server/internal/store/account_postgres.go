@@ -25,45 +25,62 @@ func lockAccountUser(ctx context.Context, tx *sql.Tx, id int64) error {
 	var found int64
 	return accountErr(tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", id).Scan(&found))
 }
-func (p *PostgresStore) CreatePendingAccount(nickname, digest string, expires, now time.Time) (id int64, err error) {
+func createPendingAccountTx(ctx context.Context, tx *sql.Tx, nickname, digest string, expires, now time.Time) (id int64, err error) {
 	nickname = strings.TrimSpace(nickname)
 	if nickname == "" || utf8.RuneCountInString(nickname) > 64 || !now.Before(expires) {
 		return 0, ErrInvalidInput
 	}
+	if e := tx.QueryRowContext(ctx, "INSERT INTO users(nickname,daily_coin_date,created_at) VALUES($1,$2::date,$3) RETURNING id", nickname, now.UTC().Format("2006-01-02"), now).Scan(&id); e != nil {
+		return 0, e
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO account_claims(digest,user_id,expires_at) VALUES($1,$2,$3)", digest, id, expires)
+	return id, accountErr(err)
+}
+func (p *PostgresStore) CreatePendingAccount(nickname, digest string, expires, now time.Time) (id int64, err error) {
 	ctx := context.Background()
 	err = p.withTx(ctx, func(tx *sql.Tx) error {
-		if e := tx.QueryRowContext(ctx, "INSERT INTO users(nickname,daily_coin_date,created_at) VALUES($1,$2::date,$3) RETURNING id", nickname, now.UTC().Format("2006-01-02"), now).Scan(&id); e != nil {
-			return e
-		}
-		_, e := tx.ExecContext(ctx, "INSERT INTO account_claims(digest,user_id,expires_at) VALUES($1,$2,$3)", digest, id, expires)
-		return accountErr(e)
+		id, err = createPendingAccountTx(ctx, tx, nickname, digest, expires, now)
+		return err
 	})
 	if err != nil {
 		id = 0
 	}
 	return
 }
-func (p *PostgresStore) IssueAccountClaim(id int64, digest string, expires, now time.Time) error {
+func ensureUnclaimedUserTx(ctx context.Context, tx *sql.Tx, id int64) error {
+	if e := lockAccountUser(ctx, tx, id); e != nil {
+		return e
+	}
+	var exists bool
+	if e := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM account_credentials WHERE user_id=$1)", id).Scan(&exists); e != nil {
+		return e
+	}
+	if exists {
+		return ErrAccountUnavailable
+	}
+	return nil
+}
+func revokePendingClaimsTx(ctx context.Context, tx *sql.Tx, id int64, now time.Time) error {
+	_, e := tx.ExecContext(ctx, "UPDATE account_claims SET revoked_at=$2 WHERE user_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL", id, now)
+	return e
+}
+func issueAccountClaimTx(ctx context.Context, tx *sql.Tx, id int64, digest string, expires, now time.Time) error {
 	if !now.Before(expires) {
 		return ErrAccountUnavailable
 	}
+	if e := ensureUnclaimedUserTx(ctx, tx, id); e != nil {
+		return e
+	}
+	if e := revokePendingClaimsTx(ctx, tx, id, now); e != nil {
+		return e
+	}
+	_, e := tx.ExecContext(ctx, "INSERT INTO account_claims(digest,user_id,expires_at) VALUES($1,$2,$3)", digest, id, expires)
+	return accountErr(e)
+}
+func (p *PostgresStore) IssueAccountClaim(id int64, digest string, expires, now time.Time) error {
 	ctx := context.Background()
 	return p.withTx(ctx, func(tx *sql.Tx) error {
-		if e := lockAccountUser(ctx, tx, id); e != nil {
-			return e
-		}
-		var exists bool
-		if e := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM account_credentials WHERE user_id=$1)", id).Scan(&exists); e != nil {
-			return e
-		}
-		if exists {
-			return ErrAccountUnavailable
-		}
-		if _, e := tx.ExecContext(ctx, "UPDATE account_claims SET revoked_at=$2 WHERE user_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL", id, now); e != nil {
-			return e
-		}
-		_, e := tx.ExecContext(ctx, "INSERT INTO account_claims(digest,user_id,expires_at) VALUES($1,$2,$3)", digest, id, expires)
-		return accountErr(e)
+		return issueAccountClaimTx(ctx, tx, id, digest, expires, now)
 	})
 }
 func (p *PostgresStore) ClaimAccount(digest, login, hash, recovery string, now time.Time) (id int64, err error) {
