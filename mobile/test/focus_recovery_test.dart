@@ -4,6 +4,7 @@ library;
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meow_focus/core/models/focus_run.dart';
+import 'package:meow_focus/core/models/app_models.dart';
 import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
 import 'package:meow_focus/core/storage/session_storage.dart';
@@ -18,6 +19,10 @@ class _RecoveryClient extends ApiClient {
   bool loseStart = false;
   bool loseFinish = false;
   bool failAbort = false;
+  bool missingRequest = false;
+  bool missingSession = false;
+  bool failRead = false;
+  bool conflictStart = false;
   int starts = 0;
   int finishes = 0;
   int aborts = 0;
@@ -26,6 +31,19 @@ class _RecoveryClient extends ApiClient {
     requestOptions: RequestOptions(),
     type: DioExceptionType.connectionError,
   );
+  DioException _http(int status, String error) {
+    final options = RequestOptions();
+    return DioException(
+      requestOptions: options,
+      response: Response(
+        requestOptions: options,
+        statusCode: status,
+        data: {'error': error},
+      ),
+      type: DioExceptionType.badResponse,
+    );
+  }
+
   Map<String, dynamic> _response() => {
     'session': Map<String, dynamic>.of(session!),
   };
@@ -36,6 +54,7 @@ class _RecoveryClient extends ApiClient {
     required int targetMinutes,
   }) async {
     starts++;
+    if (conflictStart) throw _http(409, 'focus already running');
     requestKey = requestId;
     session = {
       'id': 21,
@@ -53,6 +72,8 @@ class _RecoveryClient extends ApiClient {
   Future<Map<String, dynamic>> fetchFocusRequest(String id) async {
     reads++;
     expect(id, requestKey);
+    if (failRead) throw _network();
+    if (missingRequest) throw _http(404, 'not found');
     return _response();
   }
 
@@ -60,6 +81,8 @@ class _RecoveryClient extends ApiClient {
   Future<Map<String, dynamic>> fetchFocusSession(int id) async {
     reads++;
     expect(id, 21);
+    if (failRead) throw _network();
+    if (missingSession) throw _http(404, 'not found');
     return _response();
   }
 
@@ -95,6 +118,22 @@ class _OnlineApp extends AppController {
   void changeAccount() {
     apiClient.currentUserId = 99;
     state = state.copyWith(isOnline: false);
+  }
+
+  void switchOnlineUser(int id) {
+    apiClient.currentUserId = id;
+    apiClient.authToken = 'test-token';
+    state = state.copyWith(
+      isOnline: true,
+      self: PartnerSummary(
+        userId: id,
+        nickname: 'fixture',
+        coins: 0,
+        todayFocusMinutes: 0,
+        todayFeedCount: 0,
+        isFocusingNow: false,
+      ),
+    );
   }
 }
 
@@ -388,4 +427,183 @@ void main() {
       app.dispose();
     },
   );
+  test('stale demo journal at 15:07 cannot lock new online account', () async {
+    var now = DateTime.utc(2026, 12, 29, 13, 24);
+    final storage = InMemorySessionStorage();
+    final demo = FocusRun(
+      key: FocusRun.newKey(),
+      online: false,
+      userId: 1,
+      serverUrl: 'demo',
+      minutes: 25,
+      tag: '学习',
+      noise: '关闭',
+      dualSync: false,
+      phase: 'running',
+      endsAt: now.add(const Duration(minutes: 15, seconds: 7)),
+    );
+    await storage.saveFocusRun(demo.encode());
+    final api = _RecoveryClient(() => now);
+    final app = _OnlineApp(api, storage);
+    app.switchOnlineUser(42);
+    final timer = FocusTimerNotifier(
+      app: app,
+      soundService: NoopSoundService(),
+      now: () => now,
+    );
+    addTearDown(() {
+      if (timer.mounted) timer.dispose();
+      if (app.mounted) app.dispose();
+    });
+    await _flush();
+    expect(timer.state.isPending, false);
+    expect(timer.state.isRunning, false);
+    expect(timer.state.remainingSeconds, 25 * 60);
+    expect(storage.loadFocusRun(), isNull);
+    expect(storage.loadParkedFocusRun(demo.ownerKey), demo.encode());
+    expect(api.starts, 0);
+    expect(api.reads, 0);
+    expect(api.aborts, 0);
+    timer.selectPreset(10);
+    await timer.startDurable();
+    expect(timer.state.isRunning, true);
+    expect(api.starts, 1);
+    expect(FocusRun.decode(storage.loadFocusRun()!).userId, 42);
+    expect(storage.loadParkedFocusRun(demo.ownerKey), demo.encode());
+    timer.dispose();
+    app.dispose();
+  });
+
+  test('switch to another authenticated owner parks previous online journal and restores it only for original owner', () async {
+    var now = DateTime.utc(2026, 12, 29);
+    final storage = InMemorySessionStorage();
+    final api = _RecoveryClient(() => now);
+    final app = _OnlineApp(api, storage);
+    app.switchOnlineUser(41);
+    final timer = FocusTimerNotifier(
+      app: app,
+      soundService: NoopSoundService(),
+      now: () => now,
+    );
+    addTearDown(() {
+      if (timer.mounted) timer.dispose();
+      if (app.mounted) app.dispose();
+    });
+    await timer.startDurable();
+    final old = FocusRun.decode(storage.loadFocusRun()!);
+    app.switchOnlineUser(42);
+    timer.onConnectionChanged();
+    await _flush();
+    expect(timer.state.isPending, false);
+    expect(storage.loadFocusRun(), isNull);
+    expect(storage.loadParkedFocusRun(old.ownerKey), old.encode());
+    expect(api.reads, 0);
+    expect(api.aborts, 0);
+    expect(api.finishes, 0);
+    now = now.add(const Duration(minutes: 5));
+    app.switchOnlineUser(41);
+    timer.onConnectionChanged();
+    await _flush();
+    expect(timer.state.isRunning, true);
+    expect(timer.state.remainingSeconds, 20 * 60);
+    expect(FocusRun.decode(storage.loadFocusRun()!).key, old.key);
+    expect(storage.loadParkedFocusRun(old.ownerKey), isNull);
+    expect(api.starts, 1);
+    expect(api.reads, 1);
+    timer.dispose();
+    app.dispose();
+  });
+
+  test('pending start can cancel confirmed missing receipt without replay or reward', () async {
+    var now = DateTime.utc(2026, 12, 29);
+    final storage = InMemorySessionStorage();
+    final api = _RecoveryClient(() => now)..loseStart = true;
+    final app = _OnlineApp(api, storage);
+    final timer = FocusTimerNotifier(
+      app: app,
+      soundService: NoopSoundService(),
+      now: () => now,
+    );
+    addTearDown(() {
+      if (timer.mounted) timer.dispose();
+      if (app.mounted) app.dispose();
+    });
+    await timer.startDurable();
+    expect(timer.state.isPending, true);
+    api.missingRequest = true;
+    api.failRead = true;
+    await timer.cancelPending();
+    expect(timer.state.isPending, true);
+    expect(storage.loadFocusRun(), isNotNull);
+    api.failRead = false;
+    await timer.cancelPending();
+    expect(timer.state.isPending, false);
+    expect(storage.loadFocusRun(), isNull);
+    expect(api.starts, 1);
+    expect(api.finishes, 0);
+    expect(api.aborts, 0);
+    timer.dispose();
+    app.dispose();
+  });
+
+  test('expired missing start never creates a new timer, and conflict retry unlocks', () async {
+    var now = DateTime.utc(2026, 12, 29);
+    final storage = InMemorySessionStorage();
+    final api = _RecoveryClient(() => now)..loseStart = true;
+    final app = _OnlineApp(api, storage);
+    final timer = FocusTimerNotifier(
+      app: app,
+      soundService: NoopSoundService(),
+      now: () => now,
+    );
+    addTearDown(() {
+      if (timer.mounted) timer.dispose();
+      if (app.mounted) app.dispose();
+    });
+    await timer.startDurable();
+    api.missingRequest = true;
+    now = now.add(const Duration(minutes: 26));
+    await timer.recover(userRetry: true);
+    expect(storage.loadFocusRun(), isNull);
+    expect(api.starts, 1);
+    await timer.startDurable();
+    api.conflictStart = true;
+    await timer.recover(userRetry: true);
+    expect(timer.state.isPending, false);
+    expect(storage.loadFocusRun(), isNull);
+    expect(api.starts, 3);
+    expect(api.finishes, 0);
+    timer.dispose();
+    app.dispose();
+  });
+
+  test('pending cancellation preserves confirmed server completion and aborts only matching running receipt', () async {
+    var now = DateTime.utc(2026, 12, 29);
+    final storage = InMemorySessionStorage();
+    final api = _RecoveryClient(() => now)..loseStart = true;
+    final app = _OnlineApp(api, storage);
+    final timer = FocusTimerNotifier(
+      app: app,
+      soundService: NoopSoundService(),
+      now: () => now,
+    );
+    addTearDown(() {
+      if (timer.mounted) timer.dispose();
+      if (app.mounted) app.dispose();
+    });
+    await timer.startDurable();
+    api.session!['status'] = 'completed';
+    api.session!['coins_earned'] = 10;
+    await timer.cancelPending();
+    expect(api.aborts, 0);
+    expect(timer.state.completedNotice, contains('10'));
+    expect(storage.loadFocusRun(), isNull);
+    await timer.startDurable();
+    await timer.cancelPending();
+    expect(api.aborts, 1);
+    expect(api.session!['status'], 'aborted');
+    expect(storage.loadFocusRun(), isNull);
+    timer.dispose();
+    app.dispose();
+  });
 }

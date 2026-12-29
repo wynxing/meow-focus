@@ -34,6 +34,24 @@ class FocusRun {
   final int? sessionId;
   final bool legacy;
 
+  // Local-only journal owner, deliberately independent of the connection
+  // epoch or token. Demo records are never reused as online user records.
+  static String ownerKeyFor({
+    required bool online,
+    required int userId,
+    required String serverUrl,
+    String? serverId,
+  }) => online
+      ? base64Url.encode(utf8.encode(jsonEncode([userId, serverUrl, serverId])))
+      : 'demo';
+
+  String get ownerKey => ownerKeyFor(
+    online: online,
+    userId: userId,
+    serverUrl: serverUrl,
+    serverId: serverId,
+  );
+
   static String newKey() {
     final random = Random.secure();
     return List.generate(

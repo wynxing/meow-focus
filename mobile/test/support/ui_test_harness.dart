@@ -213,11 +213,12 @@ AppViewState coupleCooling() {
 /// 配对设置页 · 本地演示初始态。
 AppViewState pairingOffline() => demoBaseline();
 
-Widget buildMeowApp(AppViewState seeded) {
+Widget buildMeowApp(AppViewState seeded, {FocusTimerNotifier? focusTimer}) {
   return ProviderScope(
     overrides: [
       soundServiceProvider.overrideWithValue(NoopSoundService()),
       appControllerProvider.overrideWith((ref) => SeededAppController(seeded)),
+      if (focusTimer != null) focusTimerProvider.overrideWith((ref) => focusTimer),
     ],
     child: const MeowFocusApp(),
   );
@@ -235,6 +236,7 @@ Future<void> pumpMeowRoute(
   required String path,
   Size size = const Size(390, 844),
   double textScale = 1.0,
+  FocusTimerNotifier? focusTimer,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -245,7 +247,7 @@ Future<void> pumpMeowRoute(
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   }
 
-  await tester.pumpWidget(buildMeowApp(seeded));
+  await tester.pumpWidget(buildMeowApp(seeded, focusTimer: focusTimer));
   appRouter.go(path);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
