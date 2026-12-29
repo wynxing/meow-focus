@@ -91,3 +91,172 @@ jobs:
             mobile/test/goldens/**
           if-no-files-found: ignore
           retention-days: 7
+
+  android-device-smoke:
+    # Opt-in on the isolated device-acceptance branch; standard PR CI remains fast.
+    if: github.event_name == 'pull_request' && github.head_ref == 'muse-lite/p2-device-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - name: Build baseline and candidate with runner-local debug signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/meow-baseline"
+          mkdir -p "$baseline"
+          git archive c52c823adb4f84e2bbdd88f1155817e30adfd2d6 | tar -x -C "$baseline"
+          build() (
+            cd "$1/mobile"
+            flutter pub get
+            flutter create . --platforms=android --org com.wynxing --project-name meow_focus
+            dart run tool/patch_android_manifest.dart
+            flutter build apk --debug --target-platform android-x64 --build-number "$2" --build-name "$3"
+            cp build/app/outputs/flutter-apk/app-debug.apk "$4"
+          )
+          build "$baseline" 16 1.0.7 "$RUNNER_TEMP/baseline.apk"
+          build "$GITHUB_WORKSPACE" 17 1.1.0-acceptance "$RUNNER_TEMP/candidate.apk"
+      - name: Prepare isolated Android 35 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/meow-device-evidence"
+          mkdir -p "$evidence"
+          # Capture the host capability before attempting boot. Do not create
+          # a device node or attempt to load kernel modules on hosted runners.
+          {
+            uname -m
+            ls -l /dev/kvm || true
+            grep -m1 -oE 'vmx|svm' /proc/cpuinfo || true
+          } | tee "$evidence/runner-capabilities.txt"
+          accel=off
+          if [ -c /dev/kvm ]; then
+            sudo chmod 0666 /dev/kvm || true
+            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+              accel=auto
+            fi
+          fi
+          echo "Android emulator acceleration: $accel" | tee -a "$evidence/runner-capabilities.txt"
+          # Gradle already built both APKs with an Android SDK. Resolve that
+          # exact SDK even on runners that do not export its command-line tools.
+          sdk="$(sed -n 's/^sdk.dir=//p' mobile/android/local.properties | head -n1)"
+          sdk="${sdk:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}}"
+          test -n "$sdk" && test -d "$sdk"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          echo "SDK root: $sdk" | tee -a "$evidence/runner-capabilities.txt"
+          cli=""
+          for path in "$sdk/cmdline-tools/latest/bin" "$sdk"/cmdline-tools/*/bin; do
+            if [ -x "$path/sdkmanager" ] && [ -x "$path/avdmanager" ]; then
+              cli="$path"
+              break
+            fi
+          done
+          if [ -z "$cli" ]; then
+            # Official Linux command-line tools 19.0, checksum from the
+            # Android SDK repository2-1.xml metadata. No external actions.
+            archive="$RUNNER_TEMP/android-cli.zip"
+            curl --fail --location --retry 2 --max-time 300 -o "$archive"               https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+            echo "5fdcc763663eefb86a5b8879697aa6088b041e70  $archive" | sha1sum -c -
+            mkdir -p "$sdk/cmdline-tools/19.0"
+            unzip -q "$archive" -d "$RUNNER_TEMP/android-cli"
+            cp -a "$RUNNER_TEMP/android-cli/cmdline-tools/." "$sdk/cmdline-tools/19.0/"
+            cli="$sdk/cmdline-tools/19.0/bin"
+          fi
+          export PATH="$cli:$sdk/platform-tools:$sdk/emulator:$PATH"
+          printf '%s\n%s\n%s\n' "$cli" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+          "$cli/sdkmanager" --sdk_root="$sdk" --version
+          # `yes` closes with SIGPIPE when sdkmanager finishes; check the
+          # manager's exit status rather than treating that as a failure.
+          (set +o pipefail; yes | "$cli/sdkmanager" --sdk_root="$sdk" --licenses >/dev/null)
+          "$cli/sdkmanager" --sdk_root="$sdk" --install "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+          # Explicitly share the AVD home across cmdline tools and emulator
+          # versions; runner HOME / Android SDK defaults can differ.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/meow-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$cli/avdmanager" create avd --force --name meow-smoke --path "$ANDROID_AVD_HOME/meow-smoke.avd" --package "system-images;android-35;google_apis;x86_64" --device pixel_6
+          "$cli/avdmanager" list avd | tee "$evidence/avdmanager-list.txt"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee "$evidence/emulator-list.txt"
+          test -f "$ANDROID_AVD_HOME/meow-smoke.ini"
+          test -f "$ANDROID_AVD_HOME/meow-smoke.avd/config.ini"
+          grep -Fxq meow-smoke "$evidence/emulator-list.txt"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd meow-smoke -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -accel "$accel" > "$evidence/emulator.log" 2>&1 &
+          emulator_pid=$!
+          # Software emulation is normally far slower. Keep a bounded boot
+          # wait and fail immediately if the emulator terminates.
+          started=0
+          for ((i=0; i<180; i++)); do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              tail -100 "$evidence/emulator.log"
+              echo "Emulator terminated before boot" >&2
+              exit 1
+            fi
+            if [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+              started=1
+              break
+            fi
+            sleep 5
+          done
+          test "$started" = 1 || { tail -100 "$evidence/emulator.log"; echo "Emulator boot timed out" >&2; exit 1; }
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2400
+          adb shell wm density 440
+          adb shell getprop ro.build.version.sdk
+      - name: Build separate widget fixture host (debug only)
+        shell: bash
+        run: |
+          bash mobile/tool/android_widget_fixture/build.sh "$RUNNER_TEMP/widget-fixture-host.apk"
+      - name: Verify same-signer APK identity before upgrade
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/meow-device-evidence"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          # The two generated Gradle projects produced different debug
+          # certificates on this hosted runner. Model a legitimate upgrade
+          # with one disposable test identity, never the production key.
+          # Re-sign only these ephemeral emulator APKs, not any published APK.
+          export MEOW_SMOKE_KEY_PASS="$(openssl rand -hex 24)"
+          keystore="$RUNNER_TEMP/meow-upgrade-test.p12"
+          trap 'rm -f "$keystore"' EXIT
+          keytool -genkeypair -storetype PKCS12 -keystore "$keystore"             -storepass:env MEOW_SMOKE_KEY_PASS -keypass:env MEOW_SMOKE_KEY_PASS             -alias meow-upgrade-test -keyalg RSA -keysize 2048 -validity 2             -dname 'CN=Meow Focus Emulator Acceptance' -noprompt
+          for name in baseline candidate; do
+            "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/$name.apk" | tee "$evidence/$name-generated-debug-signature.txt"
+            "$tools/apksigner" sign --ks "$keystore" --ks-key-alias meow-upgrade-test               --ks-pass env:MEOW_SMOKE_KEY_PASS --key-pass env:MEOW_SMOKE_KEY_PASS               --out "$RUNNER_TEMP/$name-test-signed.apk" "$RUNNER_TEMP/$name.apk"
+            mv "$RUNNER_TEMP/$name-test-signed.apk" "$RUNNER_TEMP/$name.apk"
+            "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/$name.apk" | tee "$evidence/$name-signature.txt"
+            "$tools/aapt2" dump badging "$RUNNER_TEMP/$name.apk" | sed -n '1p' | tee "$evidence/$name-package.txt"
+          done
+          baseline_digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$evidence/baseline-signature.txt")"
+          candidate_digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$evidence/candidate-signature.txt")"
+          test -n "$baseline_digest" && test "$baseline_digest" = "$candidate_digest"
+          grep -Fq "name='com.wynxing.meow_focus' versionCode='16'" "$evidence/baseline-package.txt"
+          grep -Fq "name='com.wynxing.meow_focus' versionCode='17'" "$evidence/candidate-package.txt"
+          "$tools/aapt2" dump permissions "$RUNNER_TEMP/candidate.apk" | tee "$evidence/candidate-permissions.txt"
+          grep -Fq "android.permission.POST_NOTIFICATIONS" "$evidence/candidate-permissions.txt"
+      - name: Exercise real installed application
+        shell: bash
+        run: |
+          python3 mobile/tool/android_device_smoke.py "$RUNNER_TEMP/baseline.apk" "$RUNNER_TEMP/candidate.apk" "$RUNNER_TEMP/meow-device-evidence" --p2-native --widget-host-apk "$RUNNER_TEMP/widget-fixture-host.apk"
+      - name: Save synthetic-device evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meow-android-device-evidence
+          path: ${{ runner.temp }}/meow-device-evidence/
+          if-no-files-found: ignore
+          retention-days: 7
