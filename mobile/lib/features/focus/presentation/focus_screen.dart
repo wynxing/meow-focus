@@ -134,6 +134,27 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
     );
   }
 
+  Future<void> _handlePendingRecord() async {
+    final controller = ref.read(focusTimerProvider.notifier);
+    final park = controller.canParkPending;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(park ? '保留原账号记录？' : '取消待同步专注？'),
+        content: Text(park
+            ? '只保留原账号的本机记录，不会修改对方的专注或金币。切回原账号可继续恢复。'
+            : '先核对服务端结果。已完成的记录会保留；尚在运行的本次专注将取消，不计金币。无法确认时会保留记录。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('返回')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(park ? '保留并切换' : '确认取消')),
+        ],
+      ),
+    );
+    if (confirm == true && mounted) {
+      await ref.read(focusTimerProvider.notifier).cancelPending();
+    }
+  }
+
   Future<void> _showSettingsSheet(BuildContext context) {
     final outerContext = context;
     return showModalBottomSheet<void>(
@@ -379,11 +400,33 @@ class _FocusScreenState extends ConsumerState<FocusScreen>
                               progress: timerState.targetMinutes <= 0
                                   ? 0
                                   : (timerState.remainingSeconds / (timerState.targetMinutes * 60)).clamp(0.0, 1.0),
-                              label: isRunning ? '陪学中' : timerState.selectedTag,
-                              rewardText: '预计可得 ${timerState.targetMinutes} 金币',
+                              label: timerState.isPending ? '待同步' : (isRunning ? '陪学中' : timerState.selectedTag),
+                              rewardText: timerState.isPending ? '结果待确认' : '预计可得 ${timerState.targetMinutes} 金币',
                             ),
                           ),
                           const Spacer(),
+                          if (timerState.isPending)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: InkPanel(
+                                radius: 14,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.sync_problem, size: 18, color: AppTheme.risoTerracottaDeep),
+                                    const SizedBox(width: 6),
+                                    Expanded(child: Text(
+                                      timerState.notice ?? '专注结果待确认',
+                                      style: const TextStyle(fontSize: 12, color: AppTheme.risoInk),
+                                    )),
+                                    TextButton(
+                                      onPressed: timerState.isStarting ? null : _handlePendingRecord,
+                                      child: Text(timerCtrl.canParkPending ? '保留并切换' : '取消待同步'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           Row(
                             children: [
                               _MiniSettingChip(label: '${timerState.targetMinutes}m', onTap: () => _showSettingsSheet(context)),

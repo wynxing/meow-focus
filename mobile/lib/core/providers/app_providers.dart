@@ -2102,8 +2102,8 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
       } catch (_) {
         state = state.copyWith(isPending: true, notice: '专注记录损坏，请重新同步');
       }
-      unawaited(Future.microtask(() => recover()));
     }
+    if (app != null) unawaited(Future.microtask(() => recover()));
   }
 
   final SoundService _sound;
@@ -2112,6 +2112,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   FocusRun? _run;
   bool _busy = false;
   bool _closed = false;
+  bool _reconcileRequested = false;
   Timer? _timer;
   DateTime? _endsAt;
   WidgetFocusEvidence? _widgetConfirmedFocus;
@@ -2195,9 +2196,137 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     }
   }
 
+  String? get _currentOwnerKey {
+    final app = _app;
+    if (app == null) return null;
+    final scope = app.focusRunScope;
+    if (scope.online) {
+      if (app.apiClient.currentUserId != scope.userId ||
+          app.apiClient.baseUrl != scope.serverUrl ||
+          app.apiClient.authToken?.isNotEmpty != true ||
+          (app.state.secureAccount && scope.serverId == null)) {
+        return null;
+      }
+    } else if (app.storage.load().isOnline) {
+      // Temporarily disconnected is not a confirmed switch to demo.
+      return null;
+    }
+    return FocusRun.ownerKeyFor(
+      online: scope.online,
+      userId: scope.userId,
+      serverUrl: scope.serverUrl,
+      serverId: scope.serverId,
+    );
+  }
+
+  bool get canParkPending {
+    final key = _currentOwnerKey;
+    return _run != null && key != null && key != _run!.ownerKey;
+  }
+
+  void _doneBusy() {
+    _busy = false;
+    if (_reconcileRequested && !_closed) {
+      _reconcileRequested = false;
+      unawaited(Future.microtask(() => recover()));
+    }
+  }
+
   Future<void> _persist(FocusRun? run) async {
-    await _app!.storage.saveFocusRun(run?.encode());
+    final storage = _app!.storage;
+    if (run == null && _run != null) {
+      // A crash between restoring the active slot and deleting its parked
+      // copy can leave duplicates. Remove only the same run, never another.
+      final old = _run!;
+      final parked = storage.loadParkedFocusRun(old.ownerKey);
+      if (parked != null) {
+        bool sameParked = false;
+        try {
+          sameParked = FocusRun.decode(parked).key == old.key;
+        } catch (_) {
+          // Keep an unrelated/corrupt dormant record for explicit handling.
+        }
+        if (sameParked) await storage.saveParkedFocusRun(old.ownerKey, null);
+      }
+    }
+    await storage.saveFocusRun(run?.encode());
     _run = run;
+  }
+
+  Future<void> parkPendingForCurrentAccount() async {
+    if (_busy || _closed || !canParkPending) return;
+    final run = _run!;
+    final storage = _app!.storage;
+    _busy = true;
+    _pending('正在保留原账号专注');
+    if (!_closed) state = state.copyWith(isStarting: true);
+    var saved = false;
+    try {
+      final parked = storage.loadParkedFocusRun(run.ownerKey);
+      if (parked != null && FocusRun.decode(parked).key != run.key) {
+        _pending('原账号已有待同步记录，请先恢复');
+        return;
+      }
+      // Write the owner-scoped copy before clearing the active pointer.
+      // No server calls, settlement, cancellation or reward for old owner.
+      await storage.saveParkedFocusRun(run.ownerKey, run.encode());
+      await storage.saveFocusRun(null);
+      _run = null;
+      saved = true;
+      if (!_closed) {
+        state = const FocusTimerState(notice: '已保留原记录，可开始当前专注');
+      }
+    } catch (_) {
+      _pending('无法保留原记录，请重试');
+    } finally {
+      _doneBusy();
+    }
+    if (saved && !_closed) await recover();
+  }
+
+  Future<bool> _restoreParkedForCurrentOwner() async {
+    final key = _currentOwnerKey;
+    if (key == null || _run != null || _busy || _closed) return false;
+    final storage = _app!.storage;
+    final raw = storage.loadParkedFocusRun(key);
+    if (raw == null) return false;
+    _busy = true;
+    try {
+      final run = FocusRun.decode(raw);
+      if (run.ownerKey != key || !_app.matchesFocusRun(run)) return false;
+      await _persist(run);
+      await storage.saveParkedFocusRun(key, null);
+      if (!_closed) {
+        state = state.copyWith(
+          targetMinutes: run.minutes,
+          remainingSeconds: run.remaining(_now()),
+          selectedTag: run.tag,
+          selectedNoise: run.noise,
+          isPending: true,
+          notice: '正在恢复原账号专注',
+        );
+      }
+      return true;
+    } catch (_) {
+      _pending('原账号记录恢复失败，请重试');
+      return false;
+    } finally {
+      _doneBusy();
+    }
+  }
+
+  bool _missingFocusReceipt(Object error) =>
+      error is DioException &&
+      error.response?.statusCode == 404 &&
+      error.response?.data is Map &&
+      (error.response!.data as Map)['error'] == 'not found';
+
+  Future<void> _clearMissingRun(FocusRun run, FocusRunScope scope) async {
+    if (!_same(run, scope)) {
+      _pending('请切回原账号恢复');
+      return;
+    }
+    await _clearRun('服务端没有本次专注，可重新开始', false, run, scope);
   }
 
   void _pending(String message) {
@@ -2265,6 +2394,11 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
         state.isPending ||
         state.isRunning ||
         _closed) {
+      return;
+    }
+    final ownerKey = _currentOwnerKey;
+    if (ownerKey != null && _app.storage.loadParkedFocusRun(ownerKey) != null) {
+      await recover(userRetry: true);
       return;
     }
     final scope = _app.focusRunScope;
@@ -2356,7 +2490,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
         _pending('启动结果待确认，请重试同步');
       }
     } finally {
-      _busy = false;
+      _doneBusy();
     }
   }
 
@@ -2388,13 +2522,28 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   // Called at app startup and resume, including when the focus tab is absent.
   Future<void> recover({bool userRetry = false}) async {
     if (_app == null || _busy || _closed) return;
-    final run = _run;
-    if (run == null) {
-      if (userRetry && state.isPending) {
+    if (_run == null) {
+      if (state.isPending && _app.storage.loadFocusRun() != null) {
+        if (!userRetry) return;
         try {
           await _persist(null);
-          state = state.copyWith(isPending: false, clearNotice: true);
-        } catch (_) {}
+          state = const FocusTimerState();
+        } catch (_) {
+          _pending('本机专注记录无法清除，请重试');
+          return;
+        }
+      }
+      await _restoreParkedForCurrentOwner();
+    }
+    final run = _run;
+    if (run == null || _closed || _busy) return;
+    final scope = _app.focusRunScope;
+    if (!_same(run, scope)) {
+      _pending('原账号记录待恢复');
+      // The previous test/demo or a different logged-in account must not
+      // keep the newly authenticated account's focus UI locked.
+      if (scope.online && canParkPending) {
+        await parkPendingForCurrentAccount();
       }
       return;
     }
@@ -2402,13 +2551,9 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
       syncClock();
       return;
     }
-    final scope = _app.focusRunScope;
-    if (!_same(run, scope)) {
-      _pending('请切回原账号恢复');
-      return;
-    }
     _busy = true;
     state = state.copyWith(isStarting: true);
+    bool missingStartIntent = false;
     try {
       if (run.phase == 'starting') {
         if (run.legacy) {
@@ -2430,10 +2575,11 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
         try {
           response = await _app.apiClient.fetchFocusRequest(run.key);
         } catch (e) {
-          if (e is! DioException ||
-              e.response?.statusCode != 404 ||
-              ApiClient.isUnsupportedFocusRecovery(e)) {
-            rethrow;
+          if (!_missingFocusReceipt(e)) rethrow;
+          missingStartIntent = true;
+          if (run.remaining(_now()) == 0) {
+            await _clearMissingRun(run, scope);
+            return;
           }
           if (!userRetry) {
             _pending('启动尚未确认，请重试同步');
@@ -2458,10 +2604,17 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
       }
       if (run.phase == 'running') {
         if (run.online && !run.legacy) {
-          final sess = _receipt(
-            await _app.apiClient.fetchFocusSession(run.sessionId!),
-            run,
-          );
+          Map<String, dynamic> sess;
+          try {
+            sess = _receipt(
+              await _app.apiClient.fetchFocusSession(run.sessionId!),
+              run,
+            );
+          } catch (e) {
+            if (!_missingFocusReceipt(e)) rethrow;
+            await _clearMissingRun(run, scope);
+            return;
+          }
           if (!_same(run, scope)) {
             _pending('请切回原账号恢复');
             return;
@@ -2481,10 +2634,29 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
       } else {
         await _settle(run, scope);
       }
-    } catch (_) {
-      _pending('专注记录待同步，请重试');
+    } catch (e) {
+      final code = e is DioException ? e.response?.statusCode : null;
+      if (_missingFocusReceipt(e)) {
+        try {
+          await _clearMissingRun(run, scope);
+        } catch (_) {
+          _pending('本机记录保存异常，请重试');
+        }
+      } else if (code == 401 || code == 403) {
+        _pending('账号验证失败，请重新登录');
+      } else if (code == 409 && run.phase == 'starting' && missingStartIntent) {
+        // The original idempotent start was confirmed absent before retry;
+        // the server refused the new start. Never keep the phantom timer.
+        try {
+          await _clearRun('服务端已有专注，请先结束', false, run, scope);
+        } catch (_) {
+          _pending('本机记录保存异常，请重试');
+        }
+      } else {
+        _pending('专注结果未确认，请重试或取消');
+      }
     } finally {
-      _busy = false;
+      _doneBusy();
       if (!_closed && state.isStarting) {
         state = state.copyWith(isStarting: false);
       }
@@ -2492,12 +2664,104 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
   }
 
   void onConnectionChanged() {
+    if (_closed || _app == null) return;
+    if (_busy) {
+      _reconcileRequested = true;
+      return;
+    }
     final run = _run;
-    if (run == null || _closed || _busy) return;
-    if (!_app!.matchesFocusRun(run)) {
-      _pending('请切回原账号恢复');
-    } else if (state.isPending) {
-      unawaited(recover());
+    if (run != null && !_app.matchesFocusRun(run)) {
+      _pending('原账号记录待恢复');
+    }
+    if (run == null || state.isPending) unawaited(recover());
+  }
+
+  // Explicit cancellation of a pending intention. Never start or settle a
+  // session for a different account; first read the exact receipt, and clear
+  // a known missing receipt or abort only a confirmed owned running session.
+  Future<void> cancelPending() async {
+    if (_app == null || _busy || _closed || !state.isPending) return;
+    if (canParkPending) {
+      await parkPendingForCurrentAccount();
+      return;
+    }
+    final run = _run;
+    if (run == null) {
+      try {
+        final owner = _currentOwnerKey;
+        final storage = _app.storage;
+        final parked = owner == null ? null : storage.loadParkedFocusRun(owner);
+        if (owner != null && parked != null) {
+          // A valid dormant journal can still have a live server receipt.
+          // Never remove it solely because restoring the active slot failed.
+          bool corrupt = false;
+          try {
+            final valid = FocusRun.decode(parked);
+            corrupt = valid.ownerKey != owner;
+          } catch (_) {
+            corrupt = true;
+          }
+          if (!corrupt) {
+            _pending('原记录仍保留，请重试恢复');
+            return;
+          }
+          await storage.saveParkedFocusRun(owner, null);
+        }
+        await _persist(null);
+        if (!_closed) state = const FocusTimerState(notice: '已清除损坏的本机记录');
+      } catch (_) {
+        _pending('本机记录保存异常，请重试');
+      }
+      return;
+    }
+    final scope = _app.focusRunScope;
+    if (!_same(run, scope)) {
+      _pending('请切回原账号或恢复连接');
+      return;
+    }
+    _busy = true;
+    state = state.copyWith(isStarting: true);
+    try {
+      if (!run.online) {
+        await _clearRun('本次本机专注已取消', false, run, scope);
+        return;
+      }
+      if (run.legacy && run.sessionId == null) {
+        _pending('旧版后端无法确认，请在原连接恢复');
+        return;
+      }
+      Map<String, dynamic> receipt;
+      try {
+        final response = run.sessionId == null
+            ? await _app.apiClient.fetchFocusRequest(run.key)
+            : await _app.apiClient.fetchFocusSession(run.sessionId!);
+        receipt = _receipt(response, run);
+      } catch (e) {
+        if (!_missingFocusReceipt(e)) rethrow;
+        await _clearMissingRun(run, scope);
+        return;
+      }
+      if (!_same(run, scope)) {
+        _pending('原账号连接已改变');
+        return;
+      }
+      if (receipt['status'] != 'running') {
+        await _clearReceipt(receipt, run, scope);
+        return;
+      }
+      final aborting = run.copyWith(
+        phase: 'abort',
+        sessionId: receipt['id'] as int,
+      );
+      await _persist(aborting);
+      await _settle(aborting, scope);
+    } catch (_) {
+      _pending('取消结果未确认，请重试');
+    } finally {
+      _doneBusy();
+      if (!_closed && state.isStarting) {
+        state = state.copyWith(isStarting: false);
+      }
     }
   }
 
@@ -2519,7 +2783,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     } catch (_) {
       _pending('专注结算待同步，请重试');
     } finally {
-      _busy = false;
+      _doneBusy();
     }
   }
 
@@ -2537,7 +2801,7 @@ class FocusTimerNotifier extends StateNotifier<FocusTimerState> {
     } catch (_) {
       _pending('取消待同步，请重试');
     } finally {
-      _busy = false;
+      _doneBusy();
     }
   }
 

@@ -51,6 +51,11 @@ abstract class SessionStorage {
 
   String? loadFocusRun();
   Future<void> saveFocusRun(String? json);
+
+  /// Dormant journal for an explicitly different account/device demo scope.
+  /// It cannot be used by another authenticated owner.
+  String? loadParkedFocusRun(String ownerKey);
+  Future<void> saveParkedFocusRun(String ownerKey, String? json);
 }
 
 class InMemorySessionStorage implements SessionStorage {
@@ -60,6 +65,7 @@ class InMemorySessionStorage implements SessionStorage {
   PersistedSession _current;
   String? _localFocusWeek;
   String? _focusRun;
+  final _parkedFocusRuns = <String, String>{};
   final _actions = <String, String>{};
 
   @override
@@ -80,6 +86,18 @@ class InMemorySessionStorage implements SessionStorage {
   @override
   Future<void> saveFocusRun(String? json) async {
     _focusRun = json;
+  }
+
+  @override
+  String? loadParkedFocusRun(String ownerKey) => _parkedFocusRuns[ownerKey];
+
+  @override
+  Future<void> saveParkedFocusRun(String ownerKey, String? json) async {
+    if (json == null) {
+      _parkedFocusRuns.remove(ownerKey);
+    } else {
+      _parkedFocusRuns[ownerKey] = json;
+    }
   }
 
   @override
@@ -157,6 +175,7 @@ class SharedPreferencesSessionStorage implements SessionStorage {
   static const _keyShowWelcomeGuide = 'meow.show_welcome_guide';
   static const _keyLocalFocusWeek = 'meow.local_focus_week.v1';
   static const _keyFocusRun = 'meow.focus_run.v1';
+  static const _parkedFocusRunPrefix = 'meow.focus_parked.v1.';
 
   final SharedPreferences _prefs;
 
@@ -257,6 +276,19 @@ class SharedPreferencesSessionStorage implements SessionStorage {
         ? await _prefs.remove(_keyFocusRun)
         : await _prefs.setString(_keyFocusRun, json);
     if (!ok) throw StateError('Could not save focus run');
+  }
+
+  @override
+  String? loadParkedFocusRun(String ownerKey) =>
+      _prefs.getString('$_parkedFocusRunPrefix$ownerKey');
+
+  @override
+  Future<void> saveParkedFocusRun(String ownerKey, String? json) async {
+    final key = '$_parkedFocusRunPrefix$ownerKey';
+    final ok = json == null
+        ? await _prefs.remove(key)
+        : await _prefs.setString(key, json);
+    if (!ok) throw StateError('Could not save parked focus run');
   }
 
   @override

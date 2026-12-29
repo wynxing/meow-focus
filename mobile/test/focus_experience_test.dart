@@ -60,6 +60,22 @@ class _AccountController extends AppController {
   }
 }
 
+class _PendingTimer extends FocusTimerNotifier {
+  _PendingTimer() : super(soundService: NoopSoundService()) {
+    state = const FocusTimerState(
+      remainingSeconds: 15 * 60 + 7,
+      isPending: true,
+      notice: '专注结果未确认，请重试或取消',
+    );
+  }
+  int cancels = 0;
+  @override
+  Future<void> cancelPending() async {
+    cancels++;
+    state = const FocusTimerState();
+  }
+}
+
 Future<void> _frame(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
@@ -332,6 +348,40 @@ void main() {
       await _frame(tester);
       expect(sheet, findsNothing);
       expect(entry, findsOneWidget);
+    },
+  );
+  testWidgets(
+    'pending focus shows a persistent reason and cancel escape on a small phone',
+    (tester) async {
+      final timer = _PendingTimer();
+      await pumpMeowRoute(
+        tester,
+        seeded: roomPairedDay(),
+        path: '/focus',
+        size: tinyPhone,
+        textScale: 1.3,
+        focusTimer: timer,
+      );
+      expect(find.text('15:07'), findsOneWidget);
+      expect(find.text('待同步'), findsOneWidget);
+      expect(find.text('专注结果未确认，请重试或取消'), findsOneWidget);
+      expect(find.text('重试同步'), findsOneWidget);
+      await tester.tap(find.text('取消待同步'));
+      await _frame(tester);
+      expect(find.text('取消待同步专注？'), findsOneWidget);
+      await tester.tap(find.text('确认取消'));
+      await _frame(tester);
+      expect(timer.cancels, 1);
+      expect(find.text('开始番茄钟'), findsOneWidget);
+      await tester.tap(find.byTooltip('专注设置'));
+      await _frame(tester);
+      expect(
+        tester
+            .widget<Slider>(find.byKey(const ValueKey('focus-duration-slider')))
+            .onChanged,
+        isNotNull,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }
