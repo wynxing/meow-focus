@@ -7,6 +7,13 @@ import 'package:meow_focus/features/auth/presentation/secure_account_dialog.dart
 
 class _FakeEnrollment extends AppController {
   int calls = 0;
+  String? lastPassword;
+  bool rejectCommon = false;
+  AccountPasswordPolicy policy = AccountPasswordPolicy.v2;
+  @override
+  Future<AccountPasswordPolicy> passwordPolicyForServer(
+    String serverUrl,
+  ) async => policy;
   @override
   Future<AccountEnrollment> enrollSecureAccount({
     required String serverUrl,
@@ -16,6 +23,10 @@ class _FakeEnrollment extends AppController {
     required bool recover,
   }) async {
     calls++;
+    lastPassword = password;
+    if (rejectCommon) {
+      throw const AccountFailure('password_policy', reason: 'common');
+    }
     return AccountEnrollment(7, List.filled(43, 'A').join());
   }
 }
@@ -51,7 +62,7 @@ void main() {
       );
       await tester.tap(find.text('安全登录入口'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('认领 / 新邀请'));
+      await tester.tap(find.text('邀请码注册'));
       await tester.pumpAndSettle();
       Future<void> enter(String label, String text) async {
         final field = find.widgetWithText(TextField, label);
@@ -60,23 +71,81 @@ void main() {
       }
 
       await enter('登录名', 'synthetic');
-      await enter('管理员邀请 / 认领码', 'synthetic-claim-test');
-      await enter('新密码（至少15字符）', 'fictional long password');
-      await enter('再次输入新密码', 'different password');
+      await enter('邀请码 / 认领码', 'synthetic-claim-test');
+      expect(find.text('8～128 个字符'), findsOneWidget);
+      expect(find.text('大写字母和符号可选，越长越安全。'), findsOneWidget);
+      await enter('新密码', 'a1short');
+      await tester.pumpAndSettle();
+      expect(find.text('密码至少 8 个字符。'), findsOneWidget);
+      await enter('新密码', '87654321');
+      await tester.pumpAndSettle();
+      expect(find.text('密码缺少英文字母。'), findsOneWidget);
+      await enter('新密码', 'lettersOnly');
+      await tester.pumpAndSettle();
+      expect(find.text('密码缺少数字。'), findsOneWidget);
+      await enter('新密码', 'luna7cat');
+      await enter('再次输入新密码', 'different1');
+      await tester.pumpAndSettle();
+      expect(find.text('两次输入的新密码不一致。'), findsOneWidget);
       await tester.tap(find.text('提交'));
       await tester.pumpAndSettle();
       expect(controller.calls, 0);
       expect(find.text('两次输入的新密码不一致。'), findsOneWidget);
-      await enter('再次输入新密码', 'fictional long password');
+      await enter('新密码', 'password123');
+      await enter('再次输入新密码', 'password123');
+      controller.rejectCommon = true;
       await tester.tap(find.text('提交'));
       await tester.pumpAndSettle();
       expect(controller.calls, 1);
+      expect(find.text('这个密码太常见或曾泄漏，请换一个。'), findsOneWidget);
+      controller.rejectCommon = false;
+      await enter('新密码', 'luna7cat');
+      await enter('再次输入新密码', 'luna7cat');
+      await tester.pumpAndSettle();
+      expect(find.text('两次密码一致'), findsOneWidget);
+      await tester.tap(find.text('提交'));
+      await tester.pumpAndSettle();
+      expect(controller.calls, 2);
+      expect(controller.lastPassword, 'luna7cat');
       expect(find.text('请保存账号 #7 的恢复码'), findsOneWidget);
       expect(find.text(List.filled(43, 'A').join()), findsOneWidget);
       await tester.tap(find.text('我已安全保存'));
       await tester.pumpAndSettle();
       expect(find.text('安全登录'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'legacy server advertises original minimum, sign-in is not constrained',
+    (tester) async {
+      final controller = _FakeEnrollment()
+        ..policy = AccountPasswordPolicy.legacy;
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SecureAccountDialog(
+              controller: controller,
+              serverUrl: 'https://example.invalid/api/v1',
+              online: false,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('至少一个数字'), findsNothing);
+      await tester.tap(find.text('邀请码注册'));
+      await tester.pumpAndSettle();
+      expect(find.text('15～128 个字符'), findsOneWidget);
+      expect(find.text('至少一个数字'), findsNothing);
+      final password = find.widgetWithText(TextField, '新密码');
+      await tester.ensureVisible(password);
+      await tester.enterText(password, 'luna7cat');
+      await tester.pumpAndSettle();
+      expect(find.text('密码至少 15 个字符。'), findsOneWidget);
+      await tester.ensureVisible(find.text('登录'));
+      await tester.tap(find.text('登录'));
+      await tester.pumpAndSettle();
+      expect(find.text('15～128 个字符'), findsNothing);
     },
   );
 }

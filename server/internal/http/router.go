@@ -41,6 +41,7 @@ func buildRouter(logger *slog.Logger, st store.Store, hub *realtime.Hub, jwtSecr
 		out := map[string]string{"status": "ok", "auth_mode": "legacy"}
 		if svc != nil {
 			out["auth_mode"] = "account"
+			out["password_policy"] = account.PasswordPolicyVersion
 			out["server_id"] = serverID
 			out["shared_goal"] = "v1"
 			out["quiet_notes"] = "v1"

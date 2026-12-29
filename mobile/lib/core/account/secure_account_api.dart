@@ -5,13 +5,22 @@ import 'package:dio/dio.dart';
 /// Deliberately excludes legacy nickname authentication. All requests are made
 /// against the immutable, explicitly probed HTTPS endpoint, without redirects.
 class AccountFailure implements Exception {
-  const AccountFailure(this.code);
+  const AccountFailure(this.code, {this.reason});
   final String code;
+  final String? reason;
   String get message => switch (code) {
     'https_required' => '安全登录必须使用有效的 HTTPS 服务器地址。',
     'secure_server_required' => '此后端尚未启用安全账号，请先更新服务端。',
     'different_server' => '服务器身份已变化，请重新确认后登录。',
-    'password_policy' => '请使用至少 15 个字符且不常见的长密码。',
+    'password_policy' => switch (reason) {
+      'too_short' => '密码太短，请满足下方长度要求。',
+      'too_long' => '密码太长，最多 128 个字符。',
+      'missing_letter' => '密码缺少英文字母。',
+      'missing_digit' => '密码缺少数字。',
+      'common' => '这个密码太常见或曾泄漏，请换一个。',
+      'invalid_encoding' => '密码含有无法识别的字符，请重新输入。',
+      _ => '服务器拒绝了此密码，请检查长度和常见密码规则。',
+    },
     'login_policy' => '登录名需要 3～64 个英文字母、数字、点、下划线或连字符。',
     'invalid_credentials_or_invitation' => '账号凭据无效或已过期，请核对后重试。',
     'try_later' => '请求过于频繁，请稍后重试。',
@@ -21,6 +30,31 @@ class AccountFailure implements Exception {
   };
   @override
   String toString() => message; // Never print Dio request options or secret bodies.
+}
+
+/// Password creation policy; old servers omit the capability. A new client
+/// must never present an 8-character minimum to a server still requiring 15.
+enum AccountPasswordPolicy {
+  legacy,
+  v2,
+  unknown;
+
+  static AccountPasswordPolicy fromHealth(Object? value) => switch (value) {
+    null => AccountPasswordPolicy.legacy,
+    'v2' => AccountPasswordPolicy.v2,
+    _ => AccountPasswordPolicy.unknown,
+  };
+
+  int get minLength => this == AccountPasswordPolicy.v2 ? 8 : 15;
+  bool get requiresLetterAndDigit => this == AccountPasswordPolicy.v2;
+  bool validLength(String password) =>
+      password.runes.length >= minLength && password.runes.length <= 128;
+  bool hasLetter(String password) => RegExp(r'[a-zA-Z]').hasMatch(password);
+  bool hasDigit(String password) => RegExp(r'[0-9]').hasMatch(password);
+  bool allows(String password) =>
+      this != AccountPasswordPolicy.unknown &&
+      validLength(password) &&
+      (!requiresLetterAndDigit || (hasLetter(password) && hasDigit(password)));
 }
 
 final _tokenPattern = RegExp(r'^[a-zA-Z0-9_-]{43}$');
@@ -150,9 +184,10 @@ class AccountEnrollment {
 }
 
 class SecureAccountApi {
-  SecureAccountApi._(this.base, this.serverId, this._dio);
+  SecureAccountApi._(this.base, this.serverId, this.passwordPolicy, this._dio);
   final Uri base;
   final String serverId;
+  final AccountPasswordPolicy passwordPolicy;
   final Dio _dio;
 
   /// Probe is unauthenticated and happens before any token/password is sent.
@@ -181,7 +216,12 @@ class SecureAccountApi {
     if (expectedServerId != null && id != expectedServerId) {
       throw const AccountFailure('different_server');
     }
-    return SecureAccountApi._(base, id, client);
+    return SecureAccountApi._(
+      base,
+      id,
+      AccountPasswordPolicy.fromHealth(data['password_policy']),
+      client,
+    );
   }
 
   static Future<Map<String, dynamic>> _request(
@@ -225,7 +265,11 @@ class SecureAccountApi {
         'invalid_credentials_or_invitation',
       };
       if (serverCode is String && acceptedCodes.contains(serverCode)) {
-        throw AccountFailure(serverCode);
+        final reason = data is Map ? data['reason'] : null;
+        throw AccountFailure(
+          serverCode,
+          reason: reason is String ? reason : null,
+        );
       }
       if (error.response?.statusCode == 401) {
         throw const AccountFailure('session_expired');

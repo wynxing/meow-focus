@@ -111,7 +111,11 @@ func decodeAccount(w http.ResponseWriter, r *http.Request, dst any) bool {
 func accountFailure(w http.ResponseWriter, e error) {
 	switch {
 	case errors.Is(e, account.ErrPasswordPolicy):
-		securityError(w, http.StatusBadRequest, "password_policy")
+		// Preserve the legacy machine-readable error, adding a fixed reason for
+		// updated clients. Never include the supplied password or blocklist entry.
+		httpx.WriteJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "password_policy", "reason": account.PasswordPolicyReason(e),
+		})
 	case errors.Is(e, account.ErrLoginPolicy):
 		securityError(w, http.StatusBadRequest, "login_policy")
 	case errors.Is(e, account.ErrBusy):

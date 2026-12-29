@@ -209,3 +209,67 @@ func TestSecureAccountBodyValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestPasswordPolicyV2OverHTTPS(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st := store.NewMemoryStore()
+	svc := account.New(st, nil)
+	invite, e := svc.InviteNew("fixture")
+	if e != nil {
+		t.Fatal(e)
+	}
+	s := httptest.NewTLSServer(NewSecureRouter(logger, st, realtime.NewHub(logger), svc, "fixture-instance-123", nil))
+	defer s.Close()
+	client := s.Client()
+	resp, e := client.Get(s.URL + "/healthz")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var health map[string]string
+	e = json.NewDecoder(resp.Body).Decode(&health)
+	resp.Body.Close()
+	if e != nil || health["password_policy"] != "v2" {
+		t.Fatal("policy capability missing")
+	}
+	post := func(path string, payload map[string]string, want int) map[string]any {
+		t.Helper()
+		data, e := json.Marshal(payload)
+		if e != nil {
+			t.Fatal(e)
+		}
+		resp, e := client.Post(s.URL+path, "application/json", bytes.NewReader(data))
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		if e = json.NewDecoder(resp.Body).Decode(&out); e != nil {
+			t.Fatal(e)
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("unexpected status: %d, want %d", resp.StatusCode, want)
+		}
+		return out
+	}
+	claim := "/api/v1/auth/account/claim"
+	for _, tc := range []struct{ p, r string }{
+		{"a1short", "too_short"}, {"lettersOnly", "missing_digit"}, {"87654321", "missing_letter"}, {"Password123", "common"},
+	} {
+		out := post(claim, map[string]string{"code": invite.Code, "login": "fixture_a", "password": tc.p}, 400)
+		if out["error"] != "password_policy" || out["reason"] != tc.r || len(out) != 2 {
+			t.Fatalf("incorrect reason %s", tc.r)
+		}
+	}
+	// A valid 8-character password succeeds after failed validation without
+	// consuming/reissuing the invitation or requiring an uppercase letter.
+	en := post(claim, map[string]string{"code": invite.Code, "login": "fixture_a", "password": "luna7cat"}, 201)
+	if int64(en["user_id"].(float64)) != invite.UserID {
+		t.Fatal("wrong enrollment")
+	}
+	post("/api/v1/auth/account/login", map[string]string{"login": "fixture_a", "password": "luna7cat"}, 200)
+	// Failed sign-in still returns no password-policy information.
+	out := post("/api/v1/auth/account/login", map[string]string{"login": "fixture_a", "password": "short"}, 401)
+	if out["reason"] != nil {
+		t.Fatal("policy leaked during login")
+	}
+}

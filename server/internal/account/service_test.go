@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -320,7 +321,42 @@ func TestMaintainedPasswordBlocklist(t *testing.T) {
 	svc, e := NewWithBlocklist(st, nil, strings.NewReader(b.String()))
 	failIf(t, e)
 	_, e = svc.hashPassword("synthetic blocked passphrase 55")
-	if !errors.Is(e, ErrPasswordPolicy) {
+	if !errors.Is(e, ErrPasswordPolicy) || PasswordPolicyReason(e) != "common" {
 		t.Fatalf("blocklist did not apply: %v", e)
+	}
+}
+
+func TestPasswordRuleReasonsAndLegacyHashLogin(t *testing.T) {
+	for _, tc := range []struct {
+		password string
+		reason   string
+	}{
+		{"a1short", "too_short"},
+		{strings.Repeat("a", 128) + "1", "too_long"},
+		{"76543210", "missing_letter"},
+		{"lettersOnly", "missing_digit"},
+		{"Password123", "common"},
+		{"abcd1234", "common"},
+		{"a1\xffabcdef", "invalid_encoding"},
+	} {
+		e := checkPassword(tc.password)
+		if !errors.Is(e, ErrPasswordPolicy) || PasswordPolicyReason(e) != tc.reason {
+			t.Fatalf("wrong reason: got %v want %s", e, tc.reason)
+		}
+	}
+	for _, p := range []string{"luna7cat", "a987!猫咪xyz", "a" + strings.Repeat("界", 126) + "9"} {
+		failIf(t, checkPassword(p))
+	}
+	// Legacy passwords did not need a digit. Login verifies old hashes without
+	// applying new enrollment rules, so this change must not lock users out.
+	legacy := "old synthetic passphrase"
+	salt := make([]byte, 16)
+	key, e := derive(legacy, salt)
+	failIf(t, e)
+	hash := hashPrefix + "$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(key)
+	ok, e := verifyHash(legacy, hash)
+	failIf(t, e)
+	if !ok {
+		t.Fatal("legacy password could no longer log in")
 	}
 }
