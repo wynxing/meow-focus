@@ -1,0 +1,11 @@
+[Unit]
+Description=Check MeowFocus secure API TLS certificate renewal
+After=meow-focus-secure.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/meow-focus-secure/tls-check.env
+ExecStart=/opt/meow-focus-secure/bin/check-renewed-cert
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Compare the current certificate with the renewed source. Never change the
+# certificate source or restart unrelated services. No certificate key output.
+set -euo pipefail
+umask 077
+service=meow-focus-secure.service
+cert=/etc/meow-focus-secure/tls/fullchain.pem
+key=/etc/meow-focus-secure/tls/privkey.pem
+: "${MEOW_TLS_VERIFY_IP:?required IP SAN}"
+: "${MEOW_TLS_CHECK_PORT:?required local HTTPS port}"
+: "${MEOW_TLS_EXPECTED_SERVER_ID:?expected stable instance ID}"
+[[ "$MEOW_TLS_VERIFY_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]
+[[ "$MEOW_TLS_CHECK_PORT" =~ ^[0-9]{1,5}$ ]]
+(( 10#$MEOW_TLS_CHECK_PORT >= 1 && 10#$MEOW_TLS_CHECK_PORT <= 65535 ))
+[[ "$MEOW_TLS_EXPECTED_SERVER_ID" =~ ^[a-zA-Z0-9_-]{16,128}$ ]]
+# Do not start a service that an administrator intentionally stopped.
+systemctl is-active --quiet "$service" || exit 0
+openssl x509 -in "$cert" -checkend 3600 -noout >/dev/null
+openssl verify -CApath /etc/ssl/certs -untrusted "$cert" -verify_ip "$MEOW_TLS_VERIFY_IP" "$cert" >/dev/null
+cert_pub=$(openssl x509 -in "$cert" -pubkey -noout | sha256sum)
+key_pub=$(openssl pkey -in "$key" -pubout | sha256sum)
+[[ "$cert_pub" == "$key_pub" ]]
+new_fp=$(openssl x509 -in "$cert" -noout -fingerprint -sha256)
+# Observation only: the currently served certificate can already be expired.
+# Actual acceptance below uses strict verified TLS; no insecure curl option.
+old_fp=$(timeout 8 openssl s_client -connect "127.0.0.1:$MEOW_TLS_CHECK_PORT" -showcerts </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256)
+[[ -n "$old_fp" && -n "$new_fp" ]]
+if [[ "$new_fp" == "$old_fp" ]]; then exit 0; fi
+systemctl restart "$service"
+# Require the exact expected account-mode identity after the targeted reload.
+for i in $(seq 1 10); do
+  if result=$(curl --fail --silent --show-error --connect-timeout 2 --max-time 5 \
+       --noproxy '*' --connect-to "$MEOW_TLS_VERIFY_IP:$MEOW_TLS_CHECK_PORT:127.0.0.1:$MEOW_TLS_CHECK_PORT" \
+       "https://$MEOW_TLS_VERIFY_IP:$MEOW_TLS_CHECK_PORT/healthz") &&
+     python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"]=="ok" and d["auth_mode"]=="account" and d["server_id"]==sys.argv[1]' "$MEOW_TLS_EXPECTED_SERVER_ID" <<< "$result"; then
+    actual_fp=$(timeout 8 openssl s_client -connect "127.0.0.1:$MEOW_TLS_CHECK_PORT" -showcerts </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256)
+    [[ "$actual_fp" == "$new_fp" ]]
+    echo "MeowFocus TLS renewal verified"
+    exit 0
+  fi
+  sleep 2
+done
+echo "MeowFocus TLS renewal could not be verified, investigate the secure service" >&2
+exit 1

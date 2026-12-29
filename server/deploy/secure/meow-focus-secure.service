@@ -1,0 +1,37 @@
+[Unit]
+Description=MeowFocus secure HTTPS API
+Wants=network-online.target
+After=network-online.target docker.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=/etc/meow-focus-secure/api.env
+Environment=ACCOUNT_TLS_CERT_FILE=%d/server.crt
+Environment=ACCOUNT_TLS_KEY_FILE=%d/server.key
+Environment=ACCOUNT_PASSWORD_BLOCKLIST_FILE=%d/password-blocklist.txt
+LoadCredential=server.crt:/etc/meow-focus-secure/tls/fullchain.pem
+LoadCredential=server.key:/etc/meow-focus-secure/tls/privkey.pem
+LoadCredential=password-blocklist.txt:/etc/meow-focus-secure/password-blocklist.txt
+ExecStart=/opt/meow-focus-secure/bin/meow-focus-api
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

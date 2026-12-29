@@ -1,0 +1,28 @@
+# Dedicated secure database; never attach the old database volume.
+name: meow-focus-secure
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?pin the verified postgres image digest}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: meow_focus_secure
+      POSTGRES_USER: meow
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - meow_secure_pg:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${MEOW_PG_PORT:-15434}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meow -d meow_focus_secure"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+secrets:
+  db_password:
+    file: ${MEOW_DB_PASSWORD_FILE:?absolute private password file required}
+volumes:
+  meow_secure_pg:
+    # Unique on the deployment host; must not exist at initial cutover.
+    name: meow-focus-secure-pg-v1
