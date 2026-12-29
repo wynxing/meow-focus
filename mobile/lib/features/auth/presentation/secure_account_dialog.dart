@@ -31,6 +31,8 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
   final _code = TextEditingController();
   final _oldPassword = TextEditingController();
   final _confirmPassword = TextEditingController();
+  final _passwordFieldKey = GlobalKey();
+  final _confirmFieldKey = GlobalKey();
   late _AccountAction _action;
   bool _busy = false;
   String? _error;
@@ -151,6 +153,19 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
     );
   }
 
+  void _revealField(GlobalKey key) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = key.currentContext;
+      if (mounted && context != null) {
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 160),
+          alignment: 0.2,
+        );
+      }
+    });
+  }
+
   Widget _visibility(bool visible, VoidCallback toggle) => IconButton(
     tooltip: visible ? '隐藏密码' : '显示密码',
     onPressed: _busy ? null : toggle,
@@ -240,7 +255,14 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
         setState(() => _error = '请先确认服务器密码规则。');
         return;
       }
-      if (!policy.allows(_password.text) || _confirmationError != null) return;
+      if (!policy.allows(_password.text)) {
+        _revealField(_passwordFieldKey);
+        return;
+      }
+      if (_confirmationError != null) {
+        _revealField(_confirmFieldKey);
+        return;
+      }
       if (_action == _AccountAction.changePassword &&
           _oldPassword.text.isEmpty) {
         setState(() => _error = '请输入当前密码。');
@@ -306,6 +328,8 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
       }
     } catch (error) {
       if (mounted) {
+        final passwordRejected =
+            error is AccountFailure && error.code == 'password_policy';
         setState(() {
           if (error is AccountFailure && error.code == 'password_policy') {
             _passwordError = error.message;
@@ -313,6 +337,7 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
             _error = error is AccountFailure ? error.message : '认证失败，请稍后重试。';
           }
         });
+        if (passwordRejected) _revealField(_passwordFieldKey);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -446,6 +471,7 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
                       ),
                     ),
                   TextField(
+                    key: _passwordFieldKey,
                     controller: _password,
                     enabled: !_busy,
                     onChanged: (_) => _edited(password: true),
@@ -473,6 +499,7 @@ class _SecureAccountDialogState extends State<SecureAccountDialog> {
                     const SizedBox(height: 6),
                     _passwordRules(),
                     TextField(
+                      key: _confirmFieldKey,
                       controller: _confirmPassword,
                       enabled: !_busy,
                       onChanged: (_) => _edited(),

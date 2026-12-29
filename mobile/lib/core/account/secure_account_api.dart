@@ -13,7 +13,7 @@ class AccountFailure implements Exception {
     'secure_server_required' => '此后端尚未启用安全账号，请先更新服务端。',
     'different_server' => '服务器身份已变化，请重新确认后登录。',
     'password_policy' => switch (reason) {
-      'too_short' => '密码太短，请满足下方长度要求。',
+      'too_short' => '密码至少 8 个字符。',
       'too_long' => '密码太长，最多 128 个字符。',
       'missing_letter' => '密码缺少英文字母。',
       'missing_digit' => '密码缺少数字。',
