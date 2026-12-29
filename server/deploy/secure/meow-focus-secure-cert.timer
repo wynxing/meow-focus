@@ -1,0 +1,10 @@
+[Unit]
+Description=Check MeowFocus TLS renewal every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=20s
+
+[Install]
+WantedBy=timers.target

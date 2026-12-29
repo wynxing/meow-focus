@@ -165,26 +165,41 @@ func verifyHash(password, encoded string) (bool, error) {
 	}
 	return subtle.ConstantTimeCompare(actual, want) == 1, nil
 }
+
+// EnrollmentIssuer is the narrow capability of the private operator CLI.
+type EnrollmentIssuer interface {
+	IssueAccountClaim(userID int64, digest string, expires, now time.Time) error
+	CreatePendingAccount(nickname, digest string, expires, now time.Time) (int64, error)
+}
+
 func (s *Service) IssueClaim(userID int64) (Invite, error) {
+	return IssueClaim(s.store, userID, s.now())
+}
+
+func IssueClaim(st EnrollmentIssuer, userID int64, clock time.Time) (Invite, error) {
 	raw, e := secret()
 	if e != nil {
 		return Invite{}, e
 	}
 	d, _ := digest("claim", raw)
-	now := s.now().UTC()
-	if e = s.store.IssueAccountClaim(userID, d, now.Add(claimTTL), now); e != nil {
+	now := clock.UTC()
+	if e = st.IssueAccountClaim(userID, d, now.Add(claimTTL), now); e != nil {
 		return Invite{}, e
 	}
 	return Invite{UserID: userID, Code: raw, ExpiresAt: now.Add(claimTTL)}, nil
 }
 func (s *Service) InviteNew(nickname string) (Invite, error) {
+	return InviteNew(s.store, nickname, s.now())
+}
+
+func InviteNew(st EnrollmentIssuer, nickname string, clock time.Time) (Invite, error) {
 	raw, e := secret()
 	if e != nil {
 		return Invite{}, e
 	}
 	d, _ := digest("claim", raw)
-	now := s.now().UTC()
-	id, e := s.store.CreatePendingAccount(nickname, d, now.Add(claimTTL), now)
+	now := clock.UTC()
+	id, e := st.CreatePendingAccount(nickname, d, now.Add(claimTTL), now)
 	if e != nil {
 		return Invite{}, e
 	}
