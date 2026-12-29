@@ -42,7 +42,9 @@ restore, and endpoint validation. See [operator and cutover gates](../../../docs
   The source cert must include the actual public IP SAN, be valid and chain to
   a trusted CA. Keep private keys root-readable only. The systemd
   `LoadCredential` directive copies them into a runtime directory only the
-  service can read. Install a real maintained password blocklist at
+  service can read. Keep the unit name `meow-focus-secure.service` because
+  the credential paths explicitly reference that unit (transient systemd
+  property assignments do not expand the `%d` specifier on the tested OS). Install a real maintained password blocklist at
   `/etc/meow-focus-secure/password-blocklist.txt`; never use synthetic test lists.
 * First run on the loopback staging port with trusted TLS and test /healthz,
   exact server ID, rejection of unauthenticated requests and plaintext, and

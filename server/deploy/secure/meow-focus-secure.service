@@ -9,9 +9,9 @@ StartLimitBurst=5
 Type=simple
 DynamicUser=yes
 EnvironmentFile=/etc/meow-focus-secure/api.env
-Environment=ACCOUNT_TLS_CERT_FILE=%d/server.crt
-Environment=ACCOUNT_TLS_KEY_FILE=%d/server.key
-Environment=ACCOUNT_PASSWORD_BLOCKLIST_FILE=%d/password-blocklist.txt
+Environment=ACCOUNT_TLS_CERT_FILE=/run/credentials/meow-focus-secure.service/server.crt
+Environment=ACCOUNT_TLS_KEY_FILE=/run/credentials/meow-focus-secure.service/server.key
+Environment=ACCOUNT_PASSWORD_BLOCKLIST_FILE=/run/credentials/meow-focus-secure.service/password-blocklist.txt
 LoadCredential=server.crt:/etc/meow-focus-secure/tls/fullchain.pem
 LoadCredential=server.key:/etc/meow-focus-secure/tls/privkey.pem
 LoadCredential=password-blocklist.txt:/etc/meow-focus-secure/password-blocklist.txt
