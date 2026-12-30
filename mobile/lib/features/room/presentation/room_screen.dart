@@ -145,8 +145,8 @@ class RoomScreen extends ConsumerWidget {
                               alignment: Alignment.centerRight,
                               child: PaperButton(
                                 key: const ValueKey('room-surprises-open'),
-                                height: 36,
-                                fontSize: 12,
+                                height: 26,
+                                fontSize: 11,
                                 padding: const EdgeInsets.symmetric(horizontal: 10),
                                 primary: false,
                                 label: state.latestCatSurprise == null

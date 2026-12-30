@@ -49,7 +49,15 @@ class _FakeSoundService implements SoundService {
   void dispose() {}
 }
 
-class _UnpairedFakeApiClient extends ApiClient {
+// Session restoration tests exercise HTTP interceptors, not an outstanding
+// network stream. Keep realtime deterministic so teardown cannot receive a
+// delayed Dio error after the test has completed.
+class _QuietRealtimeApiClient extends ApiClient {
+  @override
+  Stream<SseEvent> connectRealtimeStream() => const Stream<SseEvent>.empty();
+}
+
+class _UnpairedFakeApiClient extends _QuietRealtimeApiClient {
   @override
   Future<Map<String, dynamic>> fetchMe() async => {
         'user': {'id': 1, 'nickname': '小橘', 'coins': 50},
@@ -215,7 +223,7 @@ void main() {
         showWelcomeGuide: false,
       ),
     );
-    final client = ApiClient();
+    final client = _QuietRealtimeApiClient();
     client.dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
@@ -340,7 +348,7 @@ void main() {
         showWelcomeGuide: false,
       ),
     );
-    final client = ApiClient();
+    final client = _QuietRealtimeApiClient();
     client.dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {

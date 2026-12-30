@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meow_focus/core/models/app_models.dart';
+import 'package:meow_focus/core/models/cat_surprise.dart';
 import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
 import 'package:meow_focus/core/storage/session_storage.dart';
@@ -218,10 +219,18 @@ void main() {
       );
       await pumpMeowRoute(
         tester,
-        seeded: seed.copyWith(inventory: [...seed.inventory, window]),
+        seeded: seed.copyWith(
+          inventory: [...seed.inventory, window],
+          isOnline: true,
+          isPaired: true,
+          activeCoupleId: 7,
+          catSurprises: const [CatSurprise.leaf],
+        ),
         path: '/room',
         size: viewport.value,
       );
+      expect(find.byKey(const ValueKey('room-surprises-open')).hitTestable(),
+          findsOneWidget);
       final wardrobe = find.byKey(const ValueKey('room-wardrobe-open'));
       expect(wardrobe.hitTestable(), findsOneWidget);
       // The small phone may crop the room stage vertically. Use actual
