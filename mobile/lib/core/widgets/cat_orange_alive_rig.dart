@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../assets/asset_manifest.dart';
 import 'cat_soft_mesh.dart';
+import 'cat_life.dart';
 
 part 'cat_breed_alive_specs.dart';
 
@@ -510,8 +511,11 @@ class CatOrangeAliveSimulation {
   CatOrangeAliveSimulation({
     required this.spec,
     int? seed,
-  }) : _rng = math.Random(seed) {
+    CatLifeContext? lifeContext,
+    DateTime Function()? lifeNow,
+  }) : _rng = math.Random(seed), _lifeSeed = seed, _lifeNow = lifeNow {
     _resetTimers(initial: true);
+    updateLifeContext(lifeContext);
   }
 
   CatOrangeRigSpec spec;
@@ -519,6 +523,52 @@ class CatOrangeAliveSimulation {
 
   double _elapsed = 0.0;
   bool _idleEnabled = true;
+
+  // A separate RNG stream for room-only coordinated moments preserves the
+  // old independent idle timing and the restrained study pose.
+  final int? _lifeSeed;
+  final DateTime Function()? _lifeNow;
+  CatLifeSimulation? _lifeSim;
+  CatLifeExpression _lifeFrame = CatLifeExpression.rest;
+  double _lifeLid = 0;
+  double _lifeTailMix = 0;
+  double _lifeTailEnergy = 0;
+  double _lifeTailPhase = 0;
+  double _externalGazeRemain = 0;
+  Offset _externalGazeTarget = Offset.zero;
+
+  /// Current autonomous vignette; also useful for deterministic rig capture.
+  CatLifeMoment get lifeMoment => _lifeFrame.moment;
+
+  void updateLifeContext(CatLifeContext? next) {
+    if (next == null || spec.pose != CatMeshPose.home) {
+      _lifeSim = null;
+      _lifeFrame = CatLifeExpression.rest;
+    } else if (_lifeSim == null) {
+      _lifeSim = CatLifeSimulation(context: next, seed: _lifeSeed, now: _lifeNow);
+    } else {
+      _lifeSim!.updateContext(next);
+    }
+  }
+
+  /// A non-reward prop interaction. The target is in sprite UV coordinates,
+  /// including points outside the cat's square (e.g. the feather beside it).
+  void triggerToyLook(Offset gazeUv) {
+    if (!_idleEnabled || _holding || !gazeUv.isFinite) return;
+    _lifeSim?.noteInteraction();
+    _externalGazeTarget = _computeGazeToward(gazeUv);
+    _externalGazeRemain = 1.5;
+    _idleGlanceRemain = 0;
+  }
+
+  void triggerCozyBlink() {
+    if (!_idleEnabled || _holding) return;
+    _lifeSim?.noteInteraction();
+    _externalGazeRemain = 0;
+    _blinkT = 0;
+    _blinkDur = 0.62;
+    _pendingDoubleBlink = false;
+  }
 
   // Pointer context.
   bool _holding = false;
@@ -627,7 +677,28 @@ class CatOrangeAliveSimulation {
   }
 
   void setIdleEnabled(bool enabled) {
+    if (_idleEnabled == enabled) return;
     _idleEnabled = enabled;
+    if (enabled) return;
+    _lifeSim?.cancel();
+    _lifeFrame = CatLifeExpression.rest;
+    _externalGazeRemain = 0;
+    _lifeLid = 0;
+    _lifeTailMix = 0;
+    _lifeTailEnergy = 0;
+    // A reduced-motion setting applied mid-nap should not freeze the cat in a
+    // deformed idle pose. Touch handling remains available when requested.
+    if (!_holding) {
+      _blinkT = -1;
+      _blinkValue = _happySquint = _happySquintV = 0;
+      _leftEarPulseT = _rightEarPulseT = -1;
+      _leftEarDeg = _leftEarV = _rightEarDeg = _rightEarV = 0;
+      _gaze = _gazeV = Offset.zero;
+      _idleGlanceRemain = _gazeLinger = 0;
+      _tailBoutRemain = _tailEnv = _tailSway = 0;
+      _nuzzleStrength = _nuzzleHoldAfterglow = _nuzzleTilt = _nuzzleTiltV = 0;
+      _nuzzleOffset = _nuzzleOffsetV = Offset.zero;
+    }
   }
 
   void updateSpec(CatOrangeRigSpec next) {
@@ -660,7 +731,10 @@ class CatOrangeAliveSimulation {
         _trail
           ..clear()
           ..add((t: _elapsed, uv: _touchUv));
-        // Cancel any idle glance immediately so gaze snaps naturally to the hand.
+        // Cancel autonomous moments and prop gazes so the hand always wins.
+        _lifeSim?.noteInteraction();
+        _lifeFrame = CatLifeExpression.rest;
+        _externalGazeRemain = 0;
         _idleGlanceRemain = 0.0;
         // Interrupt idle blink softly unless almost finished.
         if (_blinkT >= 0 && _blinkT < 0.35) {
@@ -821,6 +895,16 @@ class CatOrangeAliveSimulation {
       _nuzzleHoldAfterglow = math.max(0.0, _nuzzleHoldAfterglow - dt);
     }
 
+    _externalGazeRemain = math.max(0, _externalGazeRemain - dt);
+    final lifeAllowed = _idleEnabled && !_holding &&
+        _gazeLinger <= 0 && _nuzzleHoldAfterglow <= 0 &&
+        _externalGazeRemain <= 0 && _nuzzleStrength < 0.01;
+    _lifeFrame = _lifeSim?.step(dt, allowed: lifeAllowed) ??
+        CatLifeExpression.rest;
+    final lidTarget = _lifeFrame.lid * _lifeFrame.strength;
+    _lifeLid += (lidTarget - _lifeLid) *
+        (1 - math.exp(-(_holding || _externalGazeRemain > 0 ? 27 : 11) * dt));
+
     _stepBlinkAndSquint(dt);
     _stepEars(dt);
     _stepGaze(dt);
@@ -871,7 +955,9 @@ class CatOrangeAliveSimulation {
     } else {
       _blinkValue = 0.0;
       // Keep eyes attentive (no random idle blinks) while actively tracking a swiping finger.
-      if (_idleEnabled && _happySquint < 0.35 && !(_holding && _inTrackingSwipe)) {
+      if (_idleEnabled && _lifeFrame.strength < 0.04 &&
+          _externalGazeRemain <= 0 &&
+          _happySquint < 0.35 && !(_holding && _inTrackingSwipe)) {
         _nextBlinkIn -= dt;
         if (_nextBlinkIn <= 0.0) {
           _blinkT = 0.0;
@@ -928,6 +1014,11 @@ class CatOrangeAliveSimulation {
       }
     }
 
+    if (_lifeFrame.strength > 0) {
+      final w = _lifeFrame.strength;
+      tLeft = tLeft * (1 - w) + _lifeFrame.leftEar * spec.earIdleMaxDeg * w;
+      tRight = tRight * (1 - w) + _lifeFrame.rightEar * spec.earIdleMaxDeg * w;
+    }
     // Touch-priority ear response (independent per ear!).
     if (_holding) {
       final sideBias = ((_touchUv.dx - 0.34) / 0.22).clamp(-1.0, 1.0);
@@ -967,8 +1058,13 @@ class CatOrangeAliveSimulation {
       target = _lastTouchGaze;
     } else if (_gazeLinger > 0.0) {
       target = _lastTouchGaze * (_gazeLinger / 0.48).clamp(0.0, 1.0);
+    } else if (_idleEnabled && _externalGazeRemain > 0) {
+      target = _externalGazeTarget * (_externalGazeRemain / 0.35).clamp(0.0, 1.0);
     } else if (_idleEnabled && _elapsed > spec.initialQuietDelay) {
-      if (_idleGlanceRemain > 0.0) {
+      if (_lifeFrame.strength > 0) {
+        target = Offset(_lifeFrame.gazeX, _lifeFrame.gazeY) *
+            (_lifeFrame.strength * spec.restraintScale);
+      } else if (_idleGlanceRemain > 0.0) {
         _idleGlanceRemain -= dt;
         target = _idleGlanceTarget;
       } else {
@@ -1020,6 +1116,17 @@ class CatOrangeAliveSimulation {
 
     _tailPhase = _tailBoutPhase;
     _tailSway = _tailBoutDir * _tailEnv * math.sin(_tailBoutPhase);
+    // Quiet moments damp the tail; playful ones generate a gentle, continuous
+    // little wag. Blend the energy instead of restarting its phase on each
+    // frame or snapping the existing bout off during a new gesture.
+    final blendRate = 1 - math.exp(-(_holding ? 21 : 7) * dt);
+    _lifeTailMix += (_lifeFrame.strength - _lifeTailMix) * blendRate;
+    _lifeTailEnergy += (_lifeFrame.tailEnergy - _lifeTailEnergy) * blendRate;
+    if (_lifeTailMix > 0.001) {
+      _lifeTailPhase += dt * 0.75 * 2 * math.pi;
+      _tailSway = _tailSway * (1 - _lifeTailMix) +
+          math.sin(_lifeTailPhase) * _lifeTailEnergy * _lifeTailMix;
+    }
   }
 
   void _stepNuzzle(double dt) {
@@ -1049,16 +1156,24 @@ class CatOrangeAliveSimulation {
         : 0.48;
 
     final s = _nuzzleStrength * headWeight;
-    final targetOff = s > 0.005
+    var targetOff = s > 0.005
         ? Offset(
             (_lastNuzzleDirX * 0.72 + rubWave * 0.38) * spec.nuzzleMaxOffset.dx * s,
             (_lastNuzzleDirY * 0.45 + rubLift * 0.65) * spec.nuzzleMaxOffset.dy * s,
           )
         : Offset.zero;
-    final targetTilt = s > 0.005
+    var targetTilt = s > 0.005
         ? (_lastNuzzleDirX * 0.72 + rubWave * 0.35) * spec.nuzzleMaxTiltRad * s
         : 0.0;
 
+    // Just a small head tip/dip through the existing continuous body mesh;
+    // never move an isolated head or shift the planted paws.
+    if (_lifeFrame.strength > 0) {
+      targetOff += Offset(0, spec.nuzzleMaxOffset.dy.abs() *
+          _lifeFrame.headDip * _lifeFrame.strength);
+      targetTilt += spec.nuzzleMaxTiltRad *
+          _lifeFrame.headTilt * _lifeFrame.strength;
+    }
     final ox = _spring1(_nuzzleOffset.dx, _nuzzleOffsetV.dx, targetOff.dx, omega: 7.8, zeta: 0.76, dt: dt);
     final oy = _spring1(_nuzzleOffset.dy, _nuzzleOffsetV.dy, targetOff.dy, omega: 7.8, zeta: 0.76, dt: dt);
     final tl = _spring1(_nuzzleTilt, _nuzzleTiltV, targetTilt, omega: 7.6, zeta: 0.76, dt: dt);
@@ -1084,7 +1199,8 @@ class CatOrangeAliveSimulation {
 
   CatOrangeAliveSnapshot snapshot() {
     // Softly blend blink and happySquint so eyes close completely & gracefully.
-    final effBlink = math.max(_blinkValue, _happySquint * 0.92).clamp(0.0, 1.0);
+    final effBlink = math.max(_lifeLid,
+        math.max(_blinkValue, _happySquint * 0.92)).clamp(0.0, 1.0);
     return CatOrangeAliveSnapshot(
       blink: effBlink,
       happySquint: _happySquint,

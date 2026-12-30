@@ -8,7 +8,9 @@ import '../../../core/assets/asset_manifest.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/paper_ui.dart';
+import '../../couple/presentation/growth_memories_sheet.dart';
 import 'widgets/cat_room_stage.dart';
+import 'widgets/room_wardrobe_sheet.dart';
 
 class RoomScreen extends ConsumerWidget {
   const RoomScreen({super.key});
@@ -17,6 +19,8 @@ class RoomScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(appControllerProvider);
     final controller = ref.read(appControllerProvider.notifier);
+    final compactHeader = MediaQuery.sizeOf(context).width < 375 ||
+        MediaQuery.textScalerOf(context).scale(12.5) > 15;
 
     return Scaffold(
       backgroundColor: AppTheme.risoPaper,
@@ -32,6 +36,7 @@ class RoomScreen extends ConsumerWidget {
                     showStarryWall: state.isDecorEquipped('decor_starry_wall'),
                     showSunflowerBed: state.isDecorEquipped('decor_sunflower_bed'),
                     showFeatherToy: state.isDecorEquipped('toy_feather'),
+                    showSunnyWindow: state.isDecorEquipped('decor_window'),
                     onTapCat: () async {
                       final msg = await controller.petCat();
                       if (!context.mounted || msg.isEmpty) return;
@@ -63,7 +68,9 @@ class RoomScreen extends ConsumerWidget {
                               Flexible(
                                 child: Text(
                                   state.hasAdoptedCat
-                                      ? '${state.cat.name} · ${state.cat.stageLabel} Lv.${state.cat.level}'
+                                      ? (compactHeader
+                                          ? '${state.cat.name} Lv.${state.cat.level}'
+                                          : '${state.cat.name} · ${state.cat.stageLabel} Lv.${state.cat.level}')
                                       : '还没有领养猫咪',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -75,6 +82,18 @@ class RoomScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    if (state.hasAdoptedCat) ...[
+                      const SizedBox(width: 8),
+                      PaperButton(
+                        key: const ValueKey('room-wardrobe-open'),
+                        height: 36,
+                        fontSize: 12,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        primary: false,
+                        label: '装扮',
+                        onPressed: () => showRoomWardrobe(context),
+                      ),
+                    ],
                     const SizedBox(width: 8),
                     PaperIconButton(
                       tooltip: '切换昼夜氛围',
@@ -99,20 +118,52 @@ class RoomScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (state.hasAdoptedCat && state.partner.isFocusingNow)
+                if (state.hasAdoptedCat &&
+                    (state.partner.isFocusingNow || state.catSurprises != null))
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: InkTag(
-                        color: AppTheme.risoPowderBlue.withValues(alpha: 0.9),
-                        child: Text(
-                          'TA 今日专注 ${state.partner.todayFocusMinutes}m',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontFamily: 'MeowSans', fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
-                        ),
-                      ),
+                    child: Row(
+                      children: [
+                        if (state.partner.isFocusingNow)
+                          Expanded(
+                            flex: 4,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: InkTag(
+                                color: AppTheme.risoPowderBlue.withValues(alpha: 0.9),
+                                child: Text(
+                                  'TA 今日专注 ${state.partner.todayFocusMinutes}m',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontFamily: 'MeowSans', fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (state.catSurprises != null) ...[
+                          if (state.partner.isFocusingNow) const SizedBox(width: 8),
+                          // Keep the latest verified discovery in the HUD, not
+                          // over the tappable cat, bed or floor toy.
+                          Expanded(
+                            flex: 5,
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: PaperButton(
+                                key: const ValueKey('room-surprises-open'),
+                                height: 26,
+                                fontSize: 11,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                primary: false,
+                                label: state.latestCatSurprise == null
+                                    ? '猫咪小礼物'
+                                    : '小礼物 · ${state.latestCatSurprise!.title}',
+                                icon: const RisoGlyph(RisoGlyphKind.heart, size: 16),
+                                onPressed: () => showGrowthMemoriesSheet(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 if (state.hasAdoptedCat)

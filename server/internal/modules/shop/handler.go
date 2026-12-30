@@ -4,10 +4,11 @@ import (
 	"net/http"
 
 	"github.com/wynxing/meow-focus/server/internal/httpx"
+	"github.com/wynxing/meow-focus/server/internal/realtime"
 	"github.com/wynxing/meow-focus/server/internal/store"
 )
 
-func RegisterRoutes(mux *http.ServeMux, st store.Store) {
+func RegisterRoutes(mux *http.ServeMux, st store.Store, hub *realtime.Hub) {
 	mux.HandleFunc("GET /api/v1/shop/items", func(w http.ResponseWriter, r *http.Request) {
 		items, err := st.ListShopItems()
 		if err != nil {
@@ -45,6 +46,9 @@ func RegisterRoutes(mux *http.ServeMux, st store.Store) {
 			httpx.WriteError(w, err)
 			return
 		}
+		if entry.Category == "decor" || entry.Category == "toy" {
+			hub.NotifyCouple(entry.CoupleID, "room_inventory_changed", nil)
+		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"user":      user,
 			"inventory": entry,
@@ -70,6 +74,7 @@ func RegisterRoutes(mux *http.ServeMux, st store.Store) {
 			httpx.WriteError(w, err)
 			return
 		}
+		hub.NotifyCouple(entry.CoupleID, "room_inventory_changed", nil)
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"inventory": entry})
 	})
 }

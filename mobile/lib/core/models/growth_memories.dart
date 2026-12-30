@@ -1,3 +1,5 @@
+import 'cat_surprise.dart';
+
 /// A read-only projection of an authenticated current-household dashboard.
 /// This deliberately contains no personal focus details, invite codes or coins.
 enum GrowthAvailability {
@@ -44,7 +46,8 @@ class GrowthMemories {
       level = 0,
       completedDualRecords = 0,
       achieved = const [],
-      recentFeeds = const [];
+      recentFeeds = const [],
+      catSurprises = null;
 
   GrowthMemories._({
     required this.catId,
@@ -53,6 +56,7 @@ class GrowthMemories {
     required this.completedDualRecords,
     required List<GrowthMilestone> achieved,
     required List<FeedingMemory> recentFeeds,
+    required this.catSurprises,
   }) : availability = GrowthAvailability.ready,
        achieved = List.unmodifiable(achieved),
        recentFeeds = List.unmodifiable(recentFeeds);
@@ -67,6 +71,7 @@ class GrowthMemories {
   final int completedDualRecords;
   final List<GrowthMilestone> achieved;
   final List<FeedingMemory> recentFeeds;
+  final List<CatSurprise>? catSurprises;
 
   GrowthMilestone? get nextMilestone {
     for (final m in growthMilestones) {
@@ -180,6 +185,7 @@ class GrowthMemories {
       completedDualRecords: count,
       achieved: achieved,
       recentFeeds: feeds.take(5).toList(),
+      catSurprises: CatSurprise.parse(json['cat_surprises']),
     );
   }
 }

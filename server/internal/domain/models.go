@@ -142,4 +142,5 @@ type CoupleDashboard struct {
 	RecentFeeds    []FeedingLog    `json:"recent_feeds"`
 	TotalDualSyncs int             `json:"total_dual_syncs"`
 	DaysTogether   int             `json:"days_together"`
+	CatSurprises   []string        `json:"cat_surprises"`
 }

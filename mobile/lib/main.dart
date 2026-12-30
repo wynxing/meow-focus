@@ -168,16 +168,21 @@ class _MeowFocusAppState extends ConsumerState<MeowFocusApp>
     if (!mounted) return;
     await ref.read(focusTimerProvider.notifier).recover();
     if (!mounted) return;
-    // Only while foregrounded, and only if the user installed a widget.
-    // Otherwise this adds no backend calls. The widget never polls the server.
+    // Reuse one foreground refresh for the shared home (including cat
+    // keepsakes) and the widget. Realtime may have missed a companion's
+    // completion while the app was backgrounded; never poll for gifts.
     final bridge = _widgetRoutes;
-    if (bridge != null &&
-        await bridge.hasWidgets() &&
-        mounted &&
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-        ref.read(appControllerProvider).secureAccount &&
-        ref.read(appControllerProvider).isOnline) {
-      await controller.syncFromServer();
+    final before = ref.read(appControllerProvider);
+    final paired = before.isOnline && before.isPaired && !before.unbindCooling;
+    final hasWidgets = !paired && bridge != null && await bridge.hasWidgets();
+    if (mounted &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      final current = ref.read(appControllerProvider);
+      if (current.isOnline &&
+          ((current.isPaired && !current.unbindCooling) ||
+              (hasWidgets && current.secureAccount))) {
+        await controller.syncFromServer();
+      }
     }
     if (mounted) _publishWidget(force: true);
   }

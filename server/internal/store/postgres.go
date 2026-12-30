@@ -447,6 +447,10 @@ func (p *PostgresStore) GetCoupleDashboard(userID int64) (domain.CoupleDashboard
 			return err
 		}
 
+		surprises, err := readCatSurprisesTx(ctx, tx, cp, userID)
+		if err != nil {
+			return err
+		}
 		days := int(now.Sub(cp.CreatedAt)/(24*time.Hour)) + 1
 		dash = domain.CoupleDashboard{
 			Couple:         cp,
@@ -457,6 +461,7 @@ func (p *PostgresStore) GetCoupleDashboard(userID int64) (domain.CoupleDashboard
 			RecentFeeds:    recent,
 			TotalDualSyncs: dualSyncs,
 			DaysTogether:   days,
+			CatSurprises:   surprises,
 		}
 		return nil
 	})
@@ -874,9 +879,20 @@ func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (dom
 			return err
 		}
 
-		// Lock cat before user (matching Dashboard/FeedCat/PetCat order: cats -> users) to avoid ABBA deadlocks.
+		// Couple -> cat -> user follows household lock order; this also
+		// serializes both settlements against unbind and against each other.
+		// Focus's own session is already locked; no household command locks it.
 		var lockedCat *domain.Cat
+		var surpriseCouple domain.Couple
 		if sess.CoupleID != nil {
+			cp, err := scanCouple(tx.QueryRowContext(ctx, `SELECT id,user_a_id,user_b_id,invite_code,status,unbind_requested_by,unbind_effective_at,created_at
+                FROM couples WHERE id=$1 FOR UPDATE`, *sess.CoupleID))
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			if err == nil {
+				surpriseCouple = cp
+			}
 			cat, err := p.getCatByCoupleTx(ctx, tx, *sess.CoupleID, true)
 			if err != nil && !errors.Is(err, ErrNotFound) {
 				return err
@@ -919,6 +935,9 @@ func (p *PostgresStore) FinishFocus(userID, sessionID int64, now time.Time) (dom
 			return err
 		}
 
+		if err := unlockCatSurpriseTx(ctx, tx, surpriseCouple, sess, now); err != nil {
+			return err
+		}
 		if lockedCat != nil {
 			cat := *lockedCat
 			domain.ApplyNaturalDecay(&cat, now)

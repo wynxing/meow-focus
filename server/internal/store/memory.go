@@ -38,6 +38,7 @@ type MemoryStore struct {
 	inventory          map[int64]map[string]*domain.InventoryItem
 	feedingLogs        map[int64][]domain.FeedingLog
 	dualSyncCounts     map[int64]int
+	catSurprises       map[int64][]string
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -83,6 +84,7 @@ func NewMemoryStore() *MemoryStore {
 		inventory:          make(map[int64]map[string]*domain.InventoryItem),
 		feedingLogs:        make(map[int64][]domain.FeedingLog),
 		dualSyncCounts:     make(map[int64]int),
+		catSurprises:       make(map[int64][]string),
 	}
 }
 
@@ -337,6 +339,7 @@ func (m *MemoryStore) GetCoupleDashboard(userID int64) (domain.CoupleDashboard, 
 		RecentFeeds:    recent,
 		TotalDualSyncs: m.dualSyncCounts[cp.ID],
 		DaysTogether:   days,
+		CatSurprises:   m.catSurprisesLocked(*cp, userID),
 	}, nil
 }
 
@@ -638,6 +641,7 @@ func (m *MemoryStore) FinishFocus(userID, sessionID int64, now time.Time) (domai
 	sess.SatietyDrain = drain
 	sess.Status = "completed"
 	sess.EndedAt = &now
+	m.unlockCatSurpriseLocked(*sess, now)
 
 	var updatedCat *domain.Cat
 	if sess.CoupleID != nil {

@@ -26,7 +26,13 @@ func registerActions(mux *http.ServeMux, st store.Store, hub *realtime.Hub) {
 			return
 		}
 		if notify != 0 {
-			hub.NotifyCouple(notify, "cat_fed", map[string]any{"from_user_id": uid})
+			if req.Action == "feed" {
+				hub.NotifyCouple(notify, "cat_fed", map[string]any{"from_user_id": uid})
+			} else {
+				// The room is shared; send a quiet invalidation only. No balance
+				// or receipt contents are exposed in the event stream.
+				hub.NotifyCouple(notify, "room_inventory_changed", nil)
+			}
 		}
 		httpx.WriteJSON(w, http.StatusOK, receipt)
 	})
