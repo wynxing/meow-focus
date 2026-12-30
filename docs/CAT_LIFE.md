@@ -12,4 +12,4 @@
 
 家具可调用 `InteractiveCatMeshState.triggerToyLook(Offset gazeUv)`（猫咪本体的归一化坐标，可指向本体之外）或 `triggerCozyBlink()`，仅视觉反馈，不调用摸猫或发奖励逻辑。
 
-验证：`flutter test test/cat_life_test.dart` 检查确定性调度、时间和品种差异、触摸优先、降低动态效果、五品种真实渲染及接触点不透明。用 `--dart-define=CAPTURE_LIFE_EVIDENCE=true --dart-define=LIFE_EVIDENCE_DIR=../evidence-cat-life` 可额外保存每品种的真实渲染动作帧，做视觉复核，不自动改动 golden。
+验证：`flutter test test/cat_life_test.dart` 检查确定性调度、时间和品种差异、触摸优先、降低动态效果、五品种真实渲染及接触点不透明。用 `--dart-define=CAPTURE_LIFE_EVIDENCE=true --dart-define=LIFE_EVIDENCE_DIR=../evidence-cat-life` 可额外保存每品种的真实渲染动作帧及橘猫 10 Hz 连续听动静、玩尾巴和打盹的全段序列，做视觉复核，不自动改动 golden。

@@ -26,14 +26,15 @@ CatLifeContext _context({
   int id = 1,
   bool night = false,
   bool feather = false,
-}) => CatLifeContext(
-  catId: id,
-  breed: breed,
-  mood: mood,
-  satiety: satiety,
-  nightLighting: night,
-  hasFeatherToy: feather,
-);
+}) =>
+    CatLifeContext(
+      catId: id,
+      breed: breed,
+      mood: mood,
+      satiety: satiety,
+      nightLighting: night,
+      hasFeatherToy: feather,
+    );
 
 DateTime _day() => DateTime(2026, 1, 1, 13);
 DateTime _night() => DateTime(2026, 1, 1, 23);
@@ -62,7 +63,9 @@ Map<CatLifeMoment, int> _counts(
 }
 
 void main() {
-  test('day, night, mood, toy and breed gently bias choices without excluding actions', () {
+  test(
+      'day, night, mood, toy and breed gently bias choices without excluding actions',
+      () {
     final day = _counts(_context());
     final night = _counts(_context(), now: _night);
     final dimmed = _counts(_context(night: true));
@@ -103,7 +106,9 @@ void main() {
     }
   });
 
-  test('clock and seed are reproducible; moments do not repeat or queue while hidden', () {
+  test(
+      'clock and seed are reproducible; moments do not repeat or queue while hidden',
+      () {
     final a = CatLifeSimulation(context: _context(), seed: 14, now: _day);
     final b = CatLifeSimulation(context: _context(), seed: 14, now: _day);
     CatLifeMoment previous = CatLifeMoment.quiet;
@@ -198,7 +203,22 @@ void main() {
         );
         final snapshots = <CatLifeMoment, CatOrangeAliveSnapshot>{};
         final momentFrames = <CatLifeMoment, int>{};
-        for (var i = 0; i < 60 * 300 && snapshots.length < 5; i++) {
+        // Opt-in motion evidence captures a complete bout at 10 Hz, not just
+        // the prettiest frame. Keep normal CI lightweight.
+        final captureMotion = _capture && breed == 'orange';
+        const captureMoments = {
+          CatLifeMoment.tailPlay,
+          CatLifeMoment.listening,
+          CatLifeMoment.dozing,
+        };
+        final motionFrames = <CatLifeMoment, List<CatOrangeAliveSnapshot>>{};
+        final motionComplete = <CatLifeMoment>{};
+        for (var i = 0;
+            i < 60 * 300 &&
+                (snapshots.length < 5 ||
+                    (captureMotion &&
+                        motionComplete.length < captureMoments.length));
+            i++) {
           sim.step(1 / 60);
           final snap = sim.snapshot();
           final moment = sim.lifeMoment;
@@ -211,11 +231,21 @@ void main() {
             expect(snap.nuzzleStrength, 0);
           }
           if (moment == CatLifeMoment.quiet) {
+            if (captureMotion) {
+              motionComplete
+                  .addAll(momentFrames.keys.where(captureMoments.contains));
+            }
             momentFrames.clear();
             continue;
           }
           final frames = (momentFrames[moment] ?? 0) + 1;
           momentFrames[moment] = frames;
+          if (captureMotion &&
+              captureMoments.contains(moment) &&
+              !motionComplete.contains(moment) &&
+              frames % 6 == 1) {
+            motionFrames.putIfAbsent(moment, () => []).add(snap);
+          }
           final captureFrame = switch (moment) {
             CatLifeMoment.slowBlink => 45,
             CatLifeMoment.dozing => 120,
@@ -272,6 +302,36 @@ void main() {
               } finally {
                 image.dispose();
                 picture.dispose();
+              }
+            }
+            if (captureMotion) {
+              expect(motionComplete, containsAll(captureMoments));
+              for (final sequence in motionFrames.entries) {
+                for (var i = 0; i < sequence.value.length; i++) {
+                  final recorder = ui.PictureRecorder();
+                  CatOrangeAlivePainter(
+                    origImage: assets.body,
+                    assets: assets,
+                    profile: profile,
+                    meshState: CatSoftMeshSnapshot.rest,
+                    aliveState: sequence.value[i],
+                    amplitudeScale: 1,
+                  ).paint(Canvas(recorder), const Size.square(512));
+                  final picture = recorder.endRecording();
+                  final image = await picture.toImage(512, 512);
+                  try {
+                    final png =
+                        await image.toByteData(format: ui.ImageByteFormat.png);
+                    final frame = i.toString().padLeft(3, '0');
+                    final file = File(
+                        '$_evidenceDir/orange_motion/${sequence.key.name}/$frame.png');
+                    file.parent.createSync(recursive: true);
+                    file.writeAsBytesSync(png!.buffer.asUint8List());
+                  } finally {
+                    image.dispose();
+                    picture.dispose();
+                  }
+                }
               }
             }
           } finally {
@@ -351,21 +411,21 @@ void main() {
       );
       var pets = 0;
       Widget room(bool reduced) => MaterialApp(
-        home: MediaQuery(
-          data: MediaQueryData(disableAnimations: reduced),
-          child: CatRoomStage(
-            cat: cat,
-            actionState: CatActionState.happyPet,
-            lightingMode: RoomLightingMode.night,
-            latestNote: '',
-            showStarryWall: false,
-            showFeatherToy: true,
-            aliveSeed: 15,
-            onTapCat: () => pets++,
-            onTapBowl: () {},
-          ),
-        ),
-      );
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: reduced),
+              child: CatRoomStage(
+                cat: cat,
+                actionState: CatActionState.happyPet,
+                lightingMode: RoomLightingMode.night,
+                latestNote: '',
+                showStarryWall: false,
+                showFeatherToy: true,
+                aliveSeed: 15,
+                onTapCat: () => pets++,
+                onTapBowl: () {},
+              ),
+            ),
+          );
       await tester.pumpWidget(room(false));
       await tester.pump();
       final meshFinder = find.byType(InteractiveCatMesh);
