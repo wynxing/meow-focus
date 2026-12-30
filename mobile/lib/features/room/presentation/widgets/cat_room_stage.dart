@@ -12,6 +12,7 @@ import '../../../../core/widgets/cat_life.dart';
 import '../../../../core/widgets/cat_soft_mesh.dart';
 import '../../../../core/widgets/cat_soft_mesh_masks.dart';
 import '../../../../core/widgets/paper_ui.dart';
+import 'room_decor_props.dart';
 
 /// Shared geometry for the 1152×2048 room scene so the sunflower bed back layer,
 /// contact shadow, cat sprite, and front rim share one contact anchor across all
@@ -151,6 +152,8 @@ class CatRoomStage extends StatefulWidget {
     required this.showStarryWall,
     this.showSunflowerBed = false,
     this.showFeatherToy = false,
+    this.showSunnyWindow = false,
+    this.onDecorInteraction,
     required this.onTapCat,
     required this.onTapBowl,
     this.aliveSeed,
@@ -164,6 +167,8 @@ class CatRoomStage extends StatefulWidget {
   final bool showStarryWall;
   final bool showSunflowerBed;
   final bool showFeatherToy;
+  final bool showSunnyWindow;
+  final ValueChanged<String>? onDecorInteraction;
   final VoidCallback onTapCat;
   final VoidCallback onTapBowl;
   final int? aliveSeed;
@@ -175,6 +180,16 @@ class CatRoomStage extends StatefulWidget {
 
 class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderStateMixin {
   late final AnimationController _breathCtrl;
+  final _catMeshKey = GlobalKey<InteractiveCatMeshState>();
+
+  void _lookAtProp(CatRoomAnchorLayout layout, Offset scenePoint) {
+    final gaze = Offset(
+      (scenePoint.dx - layout.catRect.left) / layout.catRect.width,
+      (scenePoint.dy - layout.catRect.top) / layout.catRect.height,
+    );
+    _catMeshKey.currentState?.triggerToyLook(gaze);
+  }
+
 
   @override
   void initState() {
@@ -210,6 +225,25 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
               errorBuilder: (_, __, ___) => const ColoredBox(color: AppTheme.risoPaper),
             ),
           ),
+          // Warm sun replaces the previous invisible window decoration.
+          // It follows the original glass panes, behind the furniture and cat.
+          if (widget.showSunnyWindow)
+            Positioned(
+              left: 163,
+              top: 148,
+              width: 533,
+              height: 915,
+              child: RoomDecorProp(
+                key: const ValueKey('room-sunny-window'),
+                effect: RoomDecorEffect.window,
+                label: '看看窗外',
+                onEngage: () {
+                  _lookAtProp(layout, const Offset(420, 650));
+                  widget.onDecorInteraction?.call('猫咪抬头望了望窗外');
+                },
+                child: const SizedBox.expand(),
+              ),
+            ),
           // 1. 太阳花猫窝后层（含后瓣与陶土内垫），位于接触阴影与猫咪下方
           if (widget.showSunflowerBed)
             Positioned.fromRect(
@@ -227,7 +261,19 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
               top: 562,
               width: 244,
               height: 244,
-              child: Image.asset(AssetManifest.v2ItemIcons['decor_starry_wall']!, fit: BoxFit.contain),
+              child: RoomDecorProp(
+                key: const ValueKey('room-starry-wall'),
+                effect: RoomDecorEffect.stars,
+                label: '点亮星空挂毯',
+                onEngage: () {
+                  _lookAtProp(layout, const Offset(940, 680));
+                  widget.onDecorInteraction?.call('小星星亮起来啦');
+                },
+                child: Image.asset(
+                  AssetManifest.v2ItemIcons['decor_starry_wall']!,
+                  fit: BoxFit.contain,
+                ),
+              ),
             ),
           if (widget.showFeatherToy)
             Positioned(
@@ -235,9 +281,18 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
               top: 1452,
               width: 218,
               height: 218,
-              child: Transform.rotate(
-                angle: -0.25,
-                child: Image.asset(AssetManifest.v2ItemIcons['toy_feather']!, fit: BoxFit.contain),
+              child: RoomDecorProp(
+                key: const ValueKey('room-feather-toy'),
+                effect: RoomDecorEffect.feather,
+                label: '和猫咪玩羽毛',
+                onEngage: () {
+                  _lookAtProp(layout, const Offset(965, 1540));
+                  widget.onDecorInteraction?.call('猫咪好奇地看着羽毛');
+                },
+                child: Image.asset(
+                  AssetManifest.v2ItemIcons['toy_feather']!,
+                  fit: BoxFit.contain,
+                ),
               ),
             ),
           // 2. 接触阴影（共用 contactAnchor，位于猫与窝前缘之间，压住贴纸感）
@@ -260,6 +315,7 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
             key: const ValueKey('cat-sprite-layer'),
             rect: layout.catRect,
             child: InteractiveCatMesh(
+              key: _catMeshKey,
               assetPath: catAsset,
               profile: profile,
               hitZoneKey: const ValueKey('room-cat-pet-zone'),
@@ -304,6 +360,25 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
                   fit: BoxFit.fill,
                   filterQuality: FilterQuality.high,
                 ),
+              ),
+            ),
+          // The rim is below every growth-stage cat mesh and above the bowl,
+          // so it cannot consume cat-petting or feeding gestures.
+          if (widget.showSunflowerBed)
+            Positioned(
+              left: 286,
+              top: 1625,
+              width: 320,
+              height: 74,
+              child: RoomDecorProp(
+                key: const ValueKey('room-cozy-bed'),
+                effect: RoomDecorEffect.bed,
+                label: '陪猫咪歇一会儿',
+                onEngage: () {
+                  _catMeshKey.currentState?.triggerCozyBlink();
+                  widget.onDecorInteraction?.call('猫咪舒服地眯了眯眼');
+                },
+                child: const SizedBox.expand(),
               ),
             ),
           // 食盆热区（画面下方偏左的白色瓷碗）

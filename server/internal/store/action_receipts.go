@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"unicode/utf8"
+
+	"github.com/wynxing/meow-focus/server/internal/domain"
 )
 
 type ActionRequest struct {
@@ -99,7 +101,11 @@ func (m *MemoryStore) ApplyAction(uid int64, r ActionRequest) (ActionReceipt, in
 				notify = cp.ID
 			}
 		} else {
-			_, _, err = m.buyShopItemLocked(uid, r.ItemID, r.Quantity)
+			var entry domain.InventoryItem
+			_, entry, err = m.buyShopItemLocked(uid, r.ItemID, r.Quantity)
+			if err == nil && (entry.Category == "toy" || entry.Category == "decor") {
+				notify = cp.ID
+			}
 		}
 	}
 	outcome, ok := actionOutcome(err)
@@ -164,7 +170,11 @@ func (p *PostgresStore) ApplyAction(uid int64, r ActionRequest) (ActionReceipt, 
 					notify = cp.ID
 				}
 			} else {
-				_, _, err = p.buyShopItemTx(ctx, tx, uid, r.ItemID, r.Quantity)
+				var entry domain.InventoryItem
+				_, entry, err = p.buyShopItemTx(ctx, tx, uid, r.ItemID, r.Quantity)
+				if err == nil && (entry.Category == "toy" || entry.Category == "decor") {
+					notify = cp.ID
+				}
 			}
 		}
 		outcome, ok := actionOutcome(err)

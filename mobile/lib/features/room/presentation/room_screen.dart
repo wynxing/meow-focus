@@ -9,6 +9,7 @@ import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/paper_ui.dart';
 import 'widgets/cat_room_stage.dart';
+import 'widgets/room_wardrobe_sheet.dart';
 
 class RoomScreen extends ConsumerWidget {
   const RoomScreen({super.key});
@@ -32,6 +33,16 @@ class RoomScreen extends ConsumerWidget {
                     showStarryWall: state.isDecorEquipped('decor_starry_wall'),
                     showSunflowerBed: state.isDecorEquipped('decor_sunflower_bed'),
                     showFeatherToy: state.isDecorEquipped('toy_feather'),
+                    showSunnyWindow: state.isDecorEquipped('decor_window'),
+                    onDecorInteraction: (message) {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(SnackBar(
+                          content: Text(message),
+                          behavior: SnackBarBehavior.floating,
+                          duration: const Duration(seconds: 2),
+                        ));
+                    },
                     onTapCat: () async {
                       final msg = await controller.petCat();
                       if (!context.mounted || msg.isEmpty) return;
@@ -204,6 +215,21 @@ class RoomScreen extends ConsumerWidget {
                     ),
                   ),
                 if (state.hasAdoptedCat) const Spacer(),
+                if (state.hasAdoptedCat)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: PaperButton(
+                      key: const ValueKey('room-wardrobe-open'),
+                      height: 36,
+                      fontSize: 12,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      primary: false,
+                      label: '装扮',
+                      icon: const RisoGlyph(RisoGlyphKind.shop, size: 16),
+                      onPressed: () => showRoomWardrobe(context),
+                    ),
+                  ),
+                if (state.hasAdoptedCat) const SizedBox(height: 6),
                 if (state.hasAdoptedCat)
                   Row(
                     children: [

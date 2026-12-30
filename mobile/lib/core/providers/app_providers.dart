@@ -92,7 +92,7 @@ class AppViewState {
 
   bool isDecorEquipped(String itemId) {
     for (final entry in inventory) {
-      if (entry.itemId == itemId && entry.isEquipped) return true;
+      if (entry.itemId == itemId && entry.quantity > 0 && entry.isEquipped) return true;
     }
     return false;
   }
@@ -1230,6 +1230,11 @@ class AppController extends StateNotifier<AppViewState> {
             state = state.copyWith(lastRealtimeNotice: '猫猫刚被投喂啦，快看看黑板便签');
             await syncFromServer();
             break;
+          case 'room_inventory_changed':
+            // Refresh the authoritative shared inventory, without interrupting
+            // the partner with a banner or notification.
+            await syncFromServer();
+            break;
           case 'cat_nudge':
             final nudge = parseCompanionNudge(
               type: event.type,
@@ -1593,17 +1598,19 @@ class AppController extends StateNotifier<AppViewState> {
     if (storage.load().isOnline) return '连接尚未恢复，请稍后再试。';
 
     final item = state.shopCatalog.firstWhere((e) => e.id == itemId);
+    final updatedInv = [...state.inventory];
+    final idx = updatedInv.indexWhere((e) => e.itemId == itemId);
+    final unique = item.category == 'decor' || item.category == 'toy';
+    if (unique && idx >= 0 && updatedInv[idx].quantity > 0) {
+      return '这项小屋物品已经拥有了';
+    }
     if (state.self.coins < item.price) {
       return '金币不够，先专注一个番茄钟赚点吧';
     }
-    final updatedInv = [...state.inventory];
-    final idx = updatedInv.indexWhere((e) => e.itemId == itemId);
     if (idx >= 0) {
-      if (item.category == 'decor' || item.category == 'toy') {
-        return '这项小屋物品已经拥有了';
-      }
       updatedInv[idx] = updatedInv[idx].copyWith(
         quantity: updatedInv[idx].quantity + 1,
+        isEquipped: unique ? true : null,
       );
     } else {
       updatedInv.add(
@@ -1624,28 +1631,62 @@ class AppController extends StateNotifier<AppViewState> {
     return '已购买 ${item.name}';
   }
 
-  Future<String?> toggleEquipDecor(String itemId) async {
+  bool _decorEquipInFlight = false;
+
+  Future<String?> toggleEquipDecor(String itemId) =>
+      setDecorEquipped(itemId, !state.isDecorEquipped(itemId));
+
+  /// Placement is an absolute, free operation, not a repeatable purchase.
+  /// Never apply an old response to a changed login or shared room.
+  Future<String?> setDecorEquipped(String itemId, bool equipped) async {
+    if (_decorEquipInFlight) return '上一次装扮正在同步，请稍候。';
+    final owned = state.inventory.any(
+      (e) => e.itemId == itemId &&
+          e.quantity > 0 &&
+          (e.category == 'decor' || e.category == 'toy'),
+    );
+    if (!owned) return '小屋还没有这件装扮。';
     if (state.isOnline) {
+      final scope = focusRunScope;
+      final token = apiClient.authToken;
+      final roomEpoch = state.householdEpoch;
+      final catId = state.cat.id;
+      bool current() => _connectionMatches(scope, token) &&
+          state.householdEpoch == roomEpoch && state.cat.id == catId;
+      _decorEquipInFlight = true;
       try {
-        final nextEquipped = !state.isDecorEquipped(itemId);
-        await apiClient.equipDecor(itemId, nextEquipped);
-        await syncFromServer();
+        if (!current()) return '连接已变化，请重新打开小屋。';
+        await apiClient.equipDecor(itemId, equipped);
+        if (!current()) return '小屋已变化，请重新确认。';
+        if (!await syncFromServer()) return '未能刷新小屋，请联网后确认。';
+        if (!current()) return '小屋已变化，请重新确认。';
+        if (state.isDecorEquipped(itemId) != equipped) {
+          return '装扮状态已变化，请查看小屋。';
+        }
         return null;
       } catch (e) {
-        return ApiClient.describeError(e);
+        // The server may have changed placement before its response was lost.
+        // Refresh first rather than suggesting that an opposite toggle worked.
+        if (current() && await syncFromServer() && current() &&
+            state.isDecorEquipped(itemId) == equipped) {
+          return null;
+        }
+        return current()
+            ? '装扮暂未确认，请联网后查看小屋。'
+            : '小屋已变化，请重新确认。';
+      } finally {
+        _decorEquipInFlight = false;
       }
     }
+    if (storage.load().isOnline) return '连接尚未恢复，请稍后再试。';
 
-    final updatedInv = state.inventory
-        .map(
-          (e) =>
-              (e.itemId == itemId &&
-                  (e.category == 'decor' || e.category == 'toy'))
-              ? e.copyWith(isEquipped: !e.isEquipped)
-              : e,
-        )
-        .toList();
-    state = state.copyWith(inventory: updatedInv);
+    state = state.copyWith(
+      inventory: state.inventory.map(
+        (e) => e.itemId == itemId
+            ? e.copyWith(isEquipped: equipped)
+            : e,
+      ).toList(),
+    );
     return null;
   }
 
