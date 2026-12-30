@@ -443,6 +443,9 @@ void main() {
       await tester.pumpWidget(room(true));
       await tester.pump();
       expect(state.isTickerActive, isFalse);
+      final reducedMesh = tester.widget<InteractiveCatMesh>(meshFinder);
+      expect((reducedMesh.breathController as AnimationController).isAnimating,
+          isFalse);
       state.triggerToyLook(const Offset(1.4, 0.8));
       state.triggerCozyBlink();
       await tester.pump(const Duration(seconds: 12));

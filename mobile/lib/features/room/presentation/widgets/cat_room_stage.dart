@@ -199,6 +199,16 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _breathCtrl.stop();
+    } else if (!_breathCtrl.isAnimating) {
+      _breathCtrl.repeat(reverse: true);
+    }
+  }
+
+  @override
   void dispose() {
     _breathCtrl.dispose();
     super.dispose();
