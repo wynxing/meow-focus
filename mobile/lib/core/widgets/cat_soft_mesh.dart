@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'cat_orange_alive_rig.dart';
+import 'cat_life.dart';
 import 'cat_soft_mesh_masks.dart';
 
 /// Pose template for the 1024×1024 v2 transparent cat sprites.
@@ -1372,6 +1373,7 @@ class InteractiveCatMesh extends StatefulWidget {
     this.marksBuilder,
     this.aliveRigSpec,
     this.aliveSeed,
+    this.lifeContext,
     this.debugShowTouchIndicator = false,
     this.debugImageProviderBuilder,
   });
@@ -1391,6 +1393,9 @@ class InteractiveCatMesh extends StatefulWidget {
 
   /// Optional fixed RNG seed used strictly for deterministic tests/demos.
   final int? aliveSeed;
+
+  /// Optional room-only visual context for coordinated autonomous moments.
+  final CatLifeContext? lifeContext;
 
   /// Optional visible touch dot for demo capture harnesses (always false in production).
   final bool debugShowTouchIndicator;
@@ -1450,6 +1455,22 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
   CatOrangeAliveSnapshot get currentAliveSnapshot =>
       _aliveSim?.snapshot() ?? CatOrangeAliveSnapshot.rest;
 
+  CatLifeMoment get currentLifeMoment => _aliveSim?.lifeMoment ?? CatLifeMoment.quiet;
+
+  /// A visual-only response to playing with a toy, never a rewarded pet.
+  void triggerToyLook(Offset gazeUv) {
+    if (!_shouldRunAliveTicker) return;
+    _aliveSim?.triggerToyLook(gazeUv);
+    _ensureTickerRunning();
+  }
+
+  /// A visual-only response to a cozy room prop.
+  void triggerCozyBlink() {
+    if (!_shouldRunAliveTicker) return;
+    _aliveSim?.triggerCozyBlink();
+    _ensureTickerRunning();
+  }
+
   /// Whether the internal animation ticker is currently running.
   bool get isTickerActive => _ticker.isActive;
 
@@ -1480,6 +1501,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
       _aliveSim = CatOrangeAliveSimulation(
         spec: widget.aliveRigSpec!,
         seed: widget.aliveSeed,
+        lifeContext: widget.lifeContext,
       );
     }
     _ticker = createTicker(_onTick);
@@ -1494,6 +1516,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
     final resumed = state == AppLifecycleState.resumed;
     if (resumed == _appResumed) return;
     _appResumed = resumed;
+    _aliveSim?.setIdleEnabled(resumed && !_reduceMotion);
     if (!resumed) {
       if (_ticker.isActive) {
         _ticker.stop();
@@ -1554,11 +1577,14 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
         _aliveSim = CatOrangeAliveSimulation(
           spec: nextSpec,
           seed: widget.aliveSeed,
+          lifeContext: widget.lifeContext,
         );
         _aliveSim!.setIdleEnabled(!_reduceMotion && _appResumed);
         _resolveAliveAssets();
         if (_shouldRunAliveTicker) _ensureTickerRunning();
       }
+    } else {
+      _aliveSim?.updateLifeContext(widget.lifeContext);
     }
   }
 
@@ -1821,14 +1847,15 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
         final listenables = <Listenable>[
           _paintTick,
           _marksCtrl,
-          if (widget.breathController != null) widget.breathController!,
+          if (widget.breathController != null && !_reduceMotion)
+            widget.breathController!,
         ];
 
         final paintedMesh = AnimatedBuilder(
           animation: Listenable.merge(listenables),
           builder: (context, _) {
             final snap = _sim.snapshot();
-            final breathVal = widget.breathController?.value ?? 0.0;
+            final breathVal = _reduceMotion ? 0.0 : (widget.breathController?.value ?? 0.0);
             final breath = 1.0 + widget.breathScale * math.sin(breathVal * math.pi);
 
             final aliveSnap = _aliveSim?.snapshot() ?? CatOrangeAliveSnapshot.rest;

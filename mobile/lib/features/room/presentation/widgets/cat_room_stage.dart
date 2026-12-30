@@ -8,6 +8,7 @@ import '../../../../core/assets/asset_manifest.dart';
 import '../../../../core/models/app_models.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/cat_orange_alive_rig.dart';
+import '../../../../core/widgets/cat_life.dart';
 import '../../../../core/widgets/cat_soft_mesh.dart';
 import '../../../../core/widgets/cat_soft_mesh_masks.dart';
 import '../../../../core/widgets/paper_ui.dart';
@@ -268,6 +269,14 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
               breathAlignment: const Alignment(0.0, CatRoomAnchorLayout.catContactNormY * 2 - 1),
               aliveRigSpec: CatOrangeRigSpec.forCat(widget.cat.breed, pose: CatMeshPose.home),
               aliveSeed: widget.aliveSeed,
+              lifeContext: CatLifeContext(
+                catId: widget.cat.id,
+                breed: widget.cat.breed,
+                mood: widget.cat.mood,
+                satiety: widget.cat.satiety,
+                nightLighting: isNight,
+                hasFeatherToy: widget.showFeatherToy,
+              ),
               debugShowTouchIndicator: widget.debugShowTouchIndicator,
               isOccluded: (localPos, _) => layout.isCatOccluded(
                 localPos,
