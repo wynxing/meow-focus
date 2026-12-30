@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 // Defer standalone material_ui migration until plugin ecosystem stabilizes.
@@ -153,7 +154,6 @@ class CatRoomStage extends StatefulWidget {
     this.showSunflowerBed = false,
     this.showFeatherToy = false,
     this.showSunnyWindow = false,
-    this.onDecorInteraction,
     required this.onTapCat,
     required this.onTapBowl,
     this.aliveSeed,
@@ -168,7 +168,6 @@ class CatRoomStage extends StatefulWidget {
   final bool showSunflowerBed;
   final bool showFeatherToy;
   final bool showSunnyWindow;
-  final ValueChanged<String>? onDecorInteraction;
   final VoidCallback onTapCat;
   final VoidCallback onTapBowl;
   final int? aliveSeed;
@@ -181,6 +180,16 @@ class CatRoomStage extends StatefulWidget {
 class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderStateMixin {
   late final AnimationController _breathCtrl;
   final _catMeshKey = GlobalKey<InteractiveCatMeshState>();
+  Timer? _decorFeedbackTimer;
+  String? _decorFeedback;
+
+  void _showDecorFeedback(String message) {
+    _decorFeedbackTimer?.cancel();
+    setState(() => _decorFeedback = message);
+    _decorFeedbackTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _decorFeedback = null);
+    });
+  }
 
   void _lookAtProp(CatRoomAnchorLayout layout, Offset scenePoint) {
     final gaze = Offset(
@@ -210,6 +219,7 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
 
   @override
   void dispose() {
+    _decorFeedbackTimer?.cancel();
     _breathCtrl.dispose();
     super.dispose();
   }
@@ -249,7 +259,7 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
                 label: '看看窗外',
                 onEngage: () {
                   _lookAtProp(layout, const Offset(420, 650));
-                  widget.onDecorInteraction?.call('猫咪抬头望了望窗外');
+                  _showDecorFeedback('猫咪抬头望了望窗外');
                 },
                 child: const SizedBox.expand(),
               ),
@@ -277,7 +287,7 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
                 label: '点亮星空挂毯',
                 onEngage: () {
                   _lookAtProp(layout, const Offset(940, 680));
-                  widget.onDecorInteraction?.call('小星星亮起来啦');
+                  _showDecorFeedback('小星星亮起来啦');
                 },
                 child: Image.asset(
                   AssetManifest.v2ItemIcons['decor_starry_wall']!,
@@ -297,7 +307,7 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
                 label: '和猫咪玩羽毛',
                 onEngage: () {
                   _lookAtProp(layout, const Offset(965, 1540));
-                  widget.onDecorInteraction?.call('猫咪好奇地看着羽毛');
+                  _showDecorFeedback('猫咪好奇地看着羽毛');
                 },
                 child: Image.asset(
                   AssetManifest.v2ItemIcons['toy_feather']!,
@@ -386,7 +396,7 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
                 label: '陪猫咪歇一会儿',
                 onEngage: () {
                   _catMeshKey.currentState?.triggerCozyBlink();
-                  widget.onDecorInteraction?.call('猫咪舒服地眯了眯眼');
+                  _showDecorFeedback('猫咪舒服地眯了眯眼');
                 },
                 child: const SizedBox.expand(),
               ),
@@ -418,6 +428,33 @@ class _CatRoomStageState extends State<CatRoomStage> with SingleTickerProviderSt
                       fontFamily: 'MeowSans',
                       fontSize: 34,
                       height: 1.25,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.risoInk,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // Brief response in the scene, rather than a snackbar over the
+          // primary actions (or a reward/cost announcement).
+          if (_decorFeedback != null)
+            Positioned(
+              left: 170,
+              top: 910,
+              width: 337,
+              child: IgnorePointer(
+                child: InkPanel(
+                  radius: 18,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shadowOffset: const Offset(3, 4),
+                  child: Text(
+                    _decorFeedback!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontFamily: 'MeowSans',
+                      fontSize: 27,
                       fontWeight: FontWeight.w700,
                       color: AppTheme.risoInk,
                     ),

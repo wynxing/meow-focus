@@ -17,9 +17,11 @@ void showRoomWardrobe(BuildContext context) {
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => const FractionallySizedBox(
-      heightFactor: 0.76,
-      child: _RoomWardrobeSheet(),
+    builder: (context) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.76,
+      ),
+      child: const _RoomWardrobeSheet(),
     ),
   );
 }
@@ -105,6 +107,7 @@ class _RoomWardrobeSheetState extends ConsumerState<_RoomWardrobeSheet> {
           radius: 24,
           padding: const EdgeInsets.fromLTRB(16, 15, 16, 12),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
@@ -132,10 +135,17 @@ class _RoomWardrobeSheetState extends ConsumerState<_RoomWardrobeSheet> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  IconButton(
-                    tooltip: '关闭装扮',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, color: AppTheme.risoInk),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: '关闭装扮',
+                    child: PaperButton(
+                      label: '关闭',
+                      height: 32,
+                      fontSize: 12,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      primary: false,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
                   ),
                 ],
               ),
@@ -150,8 +160,9 @@ class _RoomWardrobeSheetState extends ConsumerState<_RoomWardrobeSheet> {
                   child: const Text('确认或重试上一笔'),
                 ),
               const SizedBox(height: 8),
-              Expanded(
+              Flexible(
                 child: ListView.separated(
+                  shrinkWrap: true,
                   itemCount: items.length,
                   separatorBuilder: (_, __) => const Divider(height: 12),
                   itemBuilder: (_, index) {

@@ -35,15 +35,6 @@ class RoomScreen extends ConsumerWidget {
                     showSunflowerBed: state.isDecorEquipped('decor_sunflower_bed'),
                     showFeatherToy: state.isDecorEquipped('toy_feather'),
                     showSunnyWindow: state.isDecorEquipped('decor_window'),
-                    onDecorInteraction: (message) {
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(SnackBar(
-                          content: Text(message),
-                          behavior: SnackBarBehavior.floating,
-                          duration: const Duration(seconds: 2),
-                        ));
-                    },
                     onTapCat: () async {
                       final msg = await controller.petCat();
                       if (!context.mounted || msg.isEmpty) return;
