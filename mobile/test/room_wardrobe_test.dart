@@ -204,4 +204,50 @@ void main() {
         tester.widget<CatRoomStage>(find.byType(CatRoomStage)).showSunnyWindow,
         isTrue);
   });
+  for (final viewport in [tinyViewport, smallViewport]) {
+    testWidgets(
+        '${viewport.label}: each placed prop and the wardrobe is tappable',
+        (tester) async {
+      final seed = roomNightHungry();
+      const window = InventoryItem(
+        itemId: 'decor_window',
+        itemName: '晴天落地窗',
+        category: 'decor',
+        quantity: 1,
+        isEquipped: true,
+      );
+      await pumpMeowRoute(
+        tester,
+        seeded: seed.copyWith(inventory: [...seed.inventory, window]),
+        path: '/room',
+        size: viewport.value,
+      );
+      final wardrobe = find.byKey(const ValueKey('room-wardrobe-open'));
+      expect(wardrobe.hitTestable(), findsOneWidget);
+      // The small phone may crop the room stage vertically. Use actual
+      // visible artwork, not pane areas behind the status banners.
+      final props = [
+        ('room-sunny-window', const Alignment(0, 0.72), '猫咪抬头望了望窗外'),
+        ('room-starry-wall', const Alignment(-0.1, 0.9), '小星星亮起来啦'),
+        ('room-feather-toy', Alignment.center, '猫咪好奇地看着羽毛'),
+        ('room-cozy-bed', Alignment.center, '猫咪舒服地眯了眯眼'),
+      ];
+      for (final (key, alignment, feedback) in props) {
+        final prop = find.byKey(ValueKey(key));
+        expect(prop.hitTestable(at: alignment), findsOneWidget, reason: key);
+        final rect = tester.getRect(prop);
+        await tester.tapAt(
+          rect.center +
+              Offset(
+                  rect.width * alignment.x / 2, rect.height * alignment.y / 2),
+        );
+        await _animate(tester, 100);
+        expect(find.text(feedback), findsOneWidget, reason: key);
+      }
+      await tester.tap(wardrobe);
+      await _animate(tester);
+      expect(find.text('装扮小屋'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

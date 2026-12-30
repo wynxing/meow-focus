@@ -78,6 +78,18 @@ class RoomScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    if (state.hasAdoptedCat) ...[
+                      const SizedBox(width: 8),
+                      PaperButton(
+                        key: const ValueKey('room-wardrobe-open'),
+                        height: 36,
+                        fontSize: 12,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        primary: false,
+                        label: '装扮',
+                        onPressed: () => showRoomWardrobe(context),
+                      ),
+                    ],
                     const SizedBox(width: 8),
                     PaperIconButton(
                       tooltip: '切换昼夜氛围',
@@ -102,20 +114,51 @@ class RoomScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (state.hasAdoptedCat && state.partner.isFocusingNow)
+                if (state.hasAdoptedCat &&
+                    (state.partner.isFocusingNow || state.catSurprises != null))
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: InkTag(
-                        color: AppTheme.risoPowderBlue.withValues(alpha: 0.9),
-                        child: Text(
-                          'TA 今日专注 ${state.partner.todayFocusMinutes}m',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontFamily: 'MeowSans', fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
-                        ),
-                      ),
+                    child: Row(
+                      children: [
+                        if (state.partner.isFocusingNow)
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: InkTag(
+                                color: AppTheme.risoPowderBlue.withValues(alpha: 0.9),
+                                child: Text(
+                                  'TA 今日专注 ${state.partner.todayFocusMinutes}m',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontFamily: 'MeowSans', fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.risoInk),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (state.catSurprises != null) ...[
+                          if (state.partner.isFocusingNow) const SizedBox(width: 8),
+                          // Keep the latest verified discovery in the HUD, not
+                          // over the tappable cat, bed or floor toy.
+                          Expanded(
+                            flex: 2,
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: PaperButton(
+                                key: const ValueKey('room-surprises-open'),
+                                height: 36,
+                                fontSize: 12,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                primary: false,
+                                label: state.latestCatSurprise == null
+                                    ? '猫咪小礼物'
+                                    : '小礼物 · ${state.latestCatSurprise!.title}',
+                                icon: const RisoGlyph(RisoGlyphKind.heart, size: 16),
+                                onPressed: () => showGrowthMemoriesSheet(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 if (state.hasAdoptedCat)
@@ -207,45 +250,6 @@ class RoomScreen extends ConsumerWidget {
                     ),
                   ),
                 if (state.hasAdoptedCat) const Spacer(),
-                if (state.hasAdoptedCat)
-                  Row(
-                    children: [
-                      // The latest verified shared discovery is visible on
-                      // arriving home, without extra polling or a nag badge.
-                      if (state.catSurprises != null) ...[
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: PaperButton(
-                              key: const ValueKey('room-surprises-open'),
-                              height: 36,
-                              fontSize: 12,
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                              primary: false,
-                              label: state.latestCatSurprise == null
-                                  ? '猫咪小礼物'
-                                  : '小礼物 · ${state.latestCatSurprise!.title}',
-                              icon: const RisoGlyph(RisoGlyphKind.heart, size: 16),
-                              onPressed: () => showGrowthMemoriesSheet(context),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ] else
-                        const Spacer(),
-                      PaperButton(
-                        key: const ValueKey('room-wardrobe-open'),
-                        height: 36,
-                        fontSize: 12,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        primary: false,
-                        label: '装扮',
-                        icon: const RisoGlyph(RisoGlyphKind.shop, size: 16),
-                        onPressed: () => showRoomWardrobe(context),
-                      ),
-                    ],
-                  ),
-                if (state.hasAdoptedCat) const SizedBox(height: 6),
                 if (state.hasAdoptedCat)
                   Row(
                     children: [
