@@ -1482,6 +1482,7 @@ class InteractiveCatMeshState extends State<InteractiveCatMesh>
       touchUv: _sim.currentTouchUv,
       region: _sim.activeRegion,
     );
+    _aliveSim?.triggerCozyBlink();
     _ensureTickerRunning();
     _marksCtrl.forward(from: 0);
     widget.onVisualTouch?.call(_sim.currentTouchUv, false, _sim.activeRegion);
