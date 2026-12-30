@@ -19,6 +19,8 @@ class RoomScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(appControllerProvider);
     final controller = ref.read(appControllerProvider.notifier);
+    final compactHeader = MediaQuery.sizeOf(context).width < 375 ||
+        MediaQuery.textScalerOf(context).scale(12.5) > 15;
 
     return Scaffold(
       backgroundColor: AppTheme.risoPaper,
@@ -66,7 +68,9 @@ class RoomScreen extends ConsumerWidget {
                               Flexible(
                                 child: Text(
                                   state.hasAdoptedCat
-                                      ? '${state.cat.name} · ${state.cat.stageLabel} Lv.${state.cat.level}'
+                                      ? (compactHeader
+                                          ? '${state.cat.name} Lv.${state.cat.level}'
+                                          : '${state.cat.name} · ${state.cat.stageLabel} Lv.${state.cat.level}')
                                       : '还没有领养猫咪',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -122,6 +126,7 @@ class RoomScreen extends ConsumerWidget {
                       children: [
                         if (state.partner.isFocusingNow)
                           Expanded(
+                            flex: 4,
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: InkTag(
@@ -140,7 +145,7 @@ class RoomScreen extends ConsumerWidget {
                           // Keep the latest verified discovery in the HUD, not
                           // over the tappable cat, bed or floor toy.
                           Expanded(
-                            flex: 2,
+                            flex: 5,
                             child: Align(
                               alignment: Alignment.centerRight,
                               child: PaperButton(
