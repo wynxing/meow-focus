@@ -8,6 +8,7 @@ import '../../../core/assets/asset_manifest.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/paper_ui.dart';
+import '../../couple/presentation/growth_memories_sheet.dart';
 import 'widgets/cat_room_stage.dart';
 import 'widgets/room_wardrobe_sheet.dart';
 
@@ -216,18 +217,42 @@ class RoomScreen extends ConsumerWidget {
                   ),
                 if (state.hasAdoptedCat) const Spacer(),
                 if (state.hasAdoptedCat)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: PaperButton(
-                      key: const ValueKey('room-wardrobe-open'),
-                      height: 36,
-                      fontSize: 12,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      primary: false,
-                      label: '装扮',
-                      icon: const RisoGlyph(RisoGlyphKind.shop, size: 16),
-                      onPressed: () => showRoomWardrobe(context),
-                    ),
+                  Row(
+                    children: [
+                      // The latest verified shared discovery is visible on
+                      // arriving home, without extra polling or a nag badge.
+                      if (state.catSurprises != null) ...[
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: PaperButton(
+                              key: const ValueKey('room-surprises-open'),
+                              height: 36,
+                              fontSize: 12,
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              primary: false,
+                              label: state.latestCatSurprise == null
+                                  ? '猫咪小礼物'
+                                  : '小礼物 · ${state.latestCatSurprise!.title}',
+                              icon: const RisoGlyph(RisoGlyphKind.heart, size: 16),
+                              onPressed: () => showGrowthMemoriesSheet(context),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ] else
+                        const Spacer(),
+                      PaperButton(
+                        key: const ValueKey('room-wardrobe-open'),
+                        height: 36,
+                        fontSize: 12,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        primary: false,
+                        label: '装扮',
+                        icon: const RisoGlyph(RisoGlyphKind.shop, size: 16),
+                        onPressed: () => showRoomWardrobe(context),
+                      ),
+                    ],
                   ),
                 if (state.hasAdoptedCat) const SizedBox(height: 6),
                 if (state.hasAdoptedCat)

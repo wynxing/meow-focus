@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meow_focus/core/assets/asset_manifest.dart';
 import 'package:meow_focus/core/audio/sound_service.dart';
 import 'package:meow_focus/core/models/app_models.dart';
+import 'package:meow_focus/core/models/cat_surprise.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
 import 'package:meow_focus/core/router/app_router.dart';
 import 'package:meow_focus/core/storage/session_storage.dart';
@@ -168,6 +169,30 @@ AppViewState roomNightHungry() {
   );
 }
 
+/// Shared, verified keepsake and all starter decor set on a normal day.
+AppViewState roomLivingWithKeepsake() {
+  final base = roomPairedDay();
+  return base.copyWith(
+    isOnline: true,
+    isPaired: true,
+    activeCoupleId: 7,
+    catSurprises: const [CatSurprise.leaf],
+    inventory: [
+      ...base.inventory,
+      _starryWall,
+      _featherToy,
+      const InventoryItem(
+        itemId: 'decor_window',
+        itemName: '晴天落地窗',
+        category: 'decor',
+        quantity: 1,
+        isEquipped: true,
+        purchasedByName: '小橘同学',
+      ),
+    ],
+  );
+}
+
 /// 小屋 · 在线但尚未领养/配对（空态引导 + 单人过渡提示条）。
 AppViewState roomOnlineNoCat() {
   final base = demoBaseline();
@@ -218,7 +243,8 @@ Widget buildMeowApp(AppViewState seeded, {FocusTimerNotifier? focusTimer}) {
     overrides: [
       soundServiceProvider.overrideWithValue(NoopSoundService()),
       appControllerProvider.overrideWith((ref) => SeededAppController(seeded)),
-      if (focusTimer != null) focusTimerProvider.overrideWith((ref) => focusTimer),
+      if (focusTimer != null)
+        focusTimerProvider.overrideWith((ref) => focusTimer),
     ],
     child: const MeowFocusApp(),
   );

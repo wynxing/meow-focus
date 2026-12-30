@@ -20,6 +20,7 @@ class _GoldenScenario {
 const _scenarios = <_GoldenScenario>[
   _GoldenScenario('room_paired_day', '/room', roomPairedDay),
   _GoldenScenario('room_night_hungry', '/room', roomNightHungry),
+  _GoldenScenario('room_living_keepsake', '/room', roomLivingWithKeepsake),
   _GoldenScenario('room_online_nocat', '/room', roomOnlineNoCat),
   _GoldenScenario('focus_idle', '/focus', roomPairedDay),
   _GoldenScenario('shop_catalog', '/shop', roomPairedDay),
