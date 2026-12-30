@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -141,8 +140,9 @@ void main() {
     final adapter = _Adapter((r) {
       if (r.path == mirrorLatestApi) return _json(_metadata(_mirror));
       if (r.path.startsWith(_mirror)) return ResponseBody.fromString('', 503);
-      if (r.path.endsWith('.txt'))
+      if (r.path.endsWith('.txt')) {
         return ResponseBody.fromString('$_hash  $_apk\n', 200);
+      }
       expect(r.path, '$_github/$_apk');
       return ResponseBody.fromBytes([1, 2, 3, 4], 200);
     });
@@ -153,8 +153,9 @@ void main() {
     const channel = MethodChannel('meow_focus/update');
     messenger.setMockMethodCallHandler(channel, (c) async {
       if (c.method == 'prepare') return '${dir.path}/update.apk';
-      if (c.method == 'verify')
+      if (c.method == 'verify') {
         expect(c.arguments, {'sha256': _hash, 'version': '1.1.3'});
+      }
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
