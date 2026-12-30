@@ -10,6 +10,7 @@ import '../account/secure_account_api.dart';
 import '../account/account_vault.dart';
 import '../audio/sound_service.dart';
 import '../models/app_models.dart';
+import '../models/cat_surprise.dart';
 import '../models/focus_week.dart';
 import '../models/growth_memories.dart';
 import '../models/shared_goal.dart';
@@ -40,6 +41,7 @@ class AppViewState {
     this.activeFocusSessionId,
     this.activeCoupleId,
     this.widgetCatEvidence,
+    this.catSurprises,
     this.householdEpoch = 0,
     this.lastRealtimeNotice,
     this.showWelcomeGuide = true,
@@ -64,6 +66,11 @@ class AppViewState {
   final int? activeFocusSessionId;
   final int? activeCoupleId;
   final WidgetCatEvidence? widgetCatEvidence;
+  final List<CatSurprise>? catSurprises;
+  CatSurprise? get latestCatSurprise =>
+      catSurprises == null || catSurprises!.isEmpty
+      ? null
+      : catSurprises!.first;
   final int householdEpoch;
   final String? lastRealtimeNotice;
   final bool showWelcomeGuide;
@@ -112,6 +119,8 @@ class AppViewState {
     bool clearActiveCouple = false,
     WidgetCatEvidence? widgetCatEvidence,
     bool clearWidgetCat = false,
+    List<CatSurprise>? catSurprises,
+    bool clearCatSurprises = false,
     bool clearActiveFocusSession = false,
     String? lastRealtimeNotice,
     bool clearRealtimeNotice = false,
@@ -150,6 +159,14 @@ class AppViewState {
           ? null
           : (widgetCatEvidence ??
                 (epochChanged ? null : this.widgetCatEvidence)),
+      catSurprises:
+          clearCatSurprises ||
+              !nextOnline ||
+              !nextPaired ||
+              nextCooling ||
+              nextCouple == null
+          ? null
+          : catSurprises ?? (epochChanged ? null : this.catSurprises),
       householdEpoch: householdEpoch + (epochChanged ? 1 : 0),
       cat: cat ?? this.cat,
       self: self ?? this.self,
@@ -259,8 +276,9 @@ class AppController extends StateNotifier<AppViewState> {
   // existing business/navigation state. A logout begins before its IO.
   void _clearWidgetEvidence() {
     _widgetSyncGeneration++;
-    if (!_disposed && state.widgetCatEvidence != null) {
-      state = state.copyWith(clearWidgetCat: true);
+    if (!_disposed &&
+        (state.widgetCatEvidence != null || state.catSurprises != null)) {
+      state = state.copyWith(clearWidgetCat: true, clearCatSurprises: true);
     }
   }
 
@@ -1147,7 +1165,17 @@ class AppController extends StateNotifier<AppViewState> {
             DateTime.now().toUtc(),
           )
         : null;
+    List<CatSurprise>? catSurprises;
+    if (allowWidgetEvidence && verifiedCouple) {
+      try {
+        catSurprises = CatSurprise.parse(dash['cat_surprises']);
+      } on FormatException {
+        // An optional malformed feature must not break focus or shop sync.
+      }
+    }
     state = state.copyWith(
+      catSurprises: catSurprises,
+      clearCatSurprises: catSurprises == null,
       activeCoupleId: verifiedCouple ? cid : null,
       clearActiveCouple: !verifiedCouple,
       widgetCatEvidence: widgetEvidence,
@@ -1676,7 +1704,7 @@ class AppController extends StateNotifier<AppViewState> {
             : GrowthAvailability.demo,
       );
     }
-    if (state.unbindCooling) {
+    if (state.unbindCooling || _widgetUnbindsInFlight != 0) {
       return const GrowthMemories.unavailable(GrowthAvailability.cooling);
     }
     if (!state.isPaired || state.cat.id <= 0 || state.partner.userId <= 0) {
@@ -1691,6 +1719,7 @@ class AppController extends StateNotifier<AppViewState> {
         apiClient.currentUserId == scope.userId &&
         state.isPaired &&
         !state.unbindCooling &&
+        _widgetUnbindsInFlight == 0 &&
         state.cat.id == catId &&
         state.partner.userId == partnerId;
     if (token == null || token.isEmpty || !current()) {

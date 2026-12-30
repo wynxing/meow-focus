@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meow_focus/core/models/app_models.dart';
+import 'package:meow_focus/core/models/cat_surprise.dart';
 import 'package:meow_focus/core/models/growth_memories.dart';
 import 'package:meow_focus/core/network/api_client.dart';
 import 'package:meow_focus/core/providers/app_providers.dart';
@@ -66,6 +67,11 @@ class _DashboardClient extends ApiClient {
   Map<String, dynamic> dashboard = _dashboard();
   Completer<Map<String, dynamic>>? pending;
   bool fail = false;
+  @override
+  Future<Map<String, dynamic>> fetchShop() async => {
+    'items': [],
+    'inventory': [],
+  };
   int reads = 0;
   @override
   Future<Map<String, dynamic>> fetchDashboard() async {
@@ -120,6 +126,8 @@ class _OnlineApp extends AppController {
     client.currentUserId = 1;
     client.authToken = 'test-token';
   }
+  AppViewState get snapshot => state;
+
   void archive() {
     state = state.copyWith(isPaired: false, cat: AppController.emptyCat);
   }
@@ -157,6 +165,44 @@ void main() {
     );
     expect(_parse(_dashboard(level: 1)).achieved.map((m) => m.level), [1]);
   });
+
+  test('cat surprises preserve newest order, deduplicate, and handle older servers', () {
+    expect(_parse(_dashboard()).catSurprises, isNull);
+    final ready = _dashboard()
+      ..['cat_surprises'] = ['together', 'leaf', 'future', 'leaf'];
+    expect(_parse(ready).catSurprises, [
+      CatSurprise.together,
+      CatSurprise.leaf,
+    ]);
+    final empty = _dashboard()..['cat_surprises'] = [];
+    expect(_parse(empty).catSurprises, isEmpty);
+    final invalid = _dashboard()
+      ..['cat_surprises'] = [
+        {'kind': 'leaf'},
+      ];
+    expect(() => _parse(invalid), throwsFormatException);
+    final cooling = _dashboard(status: 'cooling')..['cat_surprises'] = ['leaf'];
+    expect(_parse(cooling).catSurprises, isNull);
+  });
+
+  test(
+    'latest collectible appears only from verified active household sync',
+    () async {
+      final client = _DashboardClient();
+      client.dashboard['cat_surprises'] = ['pebble'];
+      final app = _OnlineApp(client);
+      expect(await app.syncFromServer(), isTrue);
+      expect(app.snapshot.latestCatSurprise, CatSurprise.pebble);
+      client.fail = true;
+      expect(await app.syncFromServer(), isFalse);
+      expect(app.snapshot.catSurprises, isNull);
+      client.fail = false;
+      expect(await app.syncFromServer(), isTrue);
+      app.cooling();
+      expect(app.snapshot.catSurprises, isNull);
+      app.dispose();
+    },
+  );
 
   test('wrong household, actor, cat, cooling or archived data never render shared records', () {
     expect(
@@ -262,6 +308,38 @@ void main() {
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _frame(tester);
       expect(sheet, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'shared keepsake album appears on the growth sheet and clears on archive',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.view.physicalSize = tinyPhone;
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final client = _DashboardClient();
+      client.dashboard['cat_surprises'] = ['leaf', 'together'];
+      final app = _OnlineApp(client);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appControllerProvider.overrideWith((ref) => app)],
+          child: const MaterialApp(home: Scaffold(body: GrowthMemoriesSheet())),
+        ),
+      );
+      await _frame(tester);
+      expect(find.text('猫咪的小礼物'), findsOneWidget);
+      expect(find.text('窗边的小叶子'), findsOneWidget);
+      expect(find.text('双人同频纪念'), findsOneWidget);
+      app.archive();
+      await _frame(tester);
+      expect(find.text('窗边的小叶子'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _frame(tester);
     },
   );
 

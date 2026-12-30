@@ -9,6 +9,7 @@ import '../../../core/models/growth_memories.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/paper_ui.dart';
+import 'cat_surprise_album.dart';
 
 final _memoriesProvider = FutureProvider.autoDispose<GrowthMemories>((ref) {
   // Any household/account/realtime state change invalidates the snapshot.
@@ -251,6 +252,10 @@ class _GrowthReport extends StatelessWidget {
             ],
           ),
         ),
+        if (memories.catSurprises case final surprises?) ...[
+          const SizedBox(height: 12),
+          CatSurpriseAlbum(surprises: surprises),
+        ],
         const SizedBox(height: 16),
         const Text(
           '已经走过的成长阶段',
