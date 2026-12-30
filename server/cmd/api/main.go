@@ -67,6 +67,7 @@ func main() {
 			os.Exit(1)
 		}
 		router = apphttp.NewSecureRouter(logger, st, hub, svc, cfg.ServerID, nil)
+		router = apphttp.WithUpdateMirror(router, cfg.UpdateMirrorDir)
 	} else {
 		if pg, ok := st.(*store.PostgresStore); ok && pg.EnsureLegacyAccountMode() != nil {
 			logger.Error("database has activated secure account mode or cannot be verified; refusing legacy startup")

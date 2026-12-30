@@ -2,6 +2,9 @@
 const releaseRepository = 'https://github.com/wynxing/meow-focus';
 const latestReleaseApi =
     'https://api.github.com/repos/wynxing/meow-focus/releases/latest';
+// Project-operated HTTPS mirror, independent of the user's account/server.
+const mirrorReleaseBase = 'https://106.53.215.72/updates';
+const mirrorLatestApi = '$mirrorReleaseBase/latest.json';
 const maxApkBytes = 200 * 1024 * 1024;
 
 List<int>? _version(String value) {
@@ -29,23 +32,45 @@ class UpdateRelease {
   final String apkUrl;
   final String checksumUrl;
   final int size;
+  bool get isMirror => apkUrl.startsWith('$mirrorReleaseBase/');
+  UpdateRelease get githubBackup {
+    final base = '$releaseRepository/releases/download/$tag';
+    return UpdateRelease(
+      tag,
+      '$base/$apkName',
+      '$base/$apkName.sha256.txt',
+      size,
+    );
+  }
+
   String get version => tag.substring(1);
   String get apkName => 'meow-focus-$tag-android.apk';
 
-  static UpdateRelease? fromLatest(Object? json, String installed) {
+  static UpdateRelease? fromLatest(
+    Object? json,
+    String installed, {
+    bool mirror = false,
+  }) {
     if (json is! Map || json['draft'] != false || json['prerelease'] != false) {
+      if (mirror) throw const FormatException('Invalid mirror metadata');
       return null;
     }
     final tag = json['tag_name'];
-    if (tag is! String ||
-        !tag.startsWith('v') ||
-        !isNewerVersion(tag, installed)) {
+    if (tag is! String || !tag.startsWith('v') || _version(tag) == null) {
+      if (mirror) throw const FormatException('Invalid mirror version');
       return null;
+    }
+    final newer = isNewerVersion(tag, installed);
+    if (!mirror && !newer) return null;
+    if (mirror && isNewerVersion(installed, tag)) {
+      throw const FormatException('Mirror behind installed version');
     }
     final assets = json['assets'];
     if (assets is! List) throw const FormatException('Missing release assets');
     final name = 'meow-focus-$tag-android.apk';
-    final base = '$releaseRepository/releases/download/$tag';
+    final base = mirror
+        ? '$mirrorReleaseBase/$tag'
+        : '$releaseRepository/releases/download/$tag';
     Map asset(String filename, int maxSize) {
       final matching = assets
           .whereType<Map>()
@@ -65,6 +90,7 @@ class UpdateRelease {
 
     final apk = asset(name, maxApkBytes);
     asset('$name.sha256.txt', 1024);
+    if (!newer) return null;
     return UpdateRelease(
       tag,
       '$base/$name',

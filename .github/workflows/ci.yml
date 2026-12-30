@@ -40,6 +40,9 @@ jobs:
           go-version: '1.22'
           cache-dependency-path: server/go.mod
 
+      - name: Test atomic update mirror publisher
+        run: python3 -m unittest discover -s tools/update_mirror -p 'test_*.py'
+
       - name: Vet and test Go server (Memory + PostgreSQL)
         env:
           TEST_DATABASE_URL: postgres://meow:meowpass@localhost:5432/meow_focus?sslmode=disable

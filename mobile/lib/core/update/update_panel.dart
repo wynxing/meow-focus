@@ -17,7 +17,7 @@ class UpdatePanel extends StatefulWidget {
 
 class _UpdatePanelState extends State<UpdatePanel> {
   late final AppUpdateService _service = widget.service ?? AppUpdateService();
-  String _message = '检查 GitHub 正式版';
+  String _message = '国内源优先，GitHub 备用';
   String? _version;
   UpdateRelease? _release;
   String? _checksum;
@@ -49,7 +49,7 @@ class _UpdatePanelState extends State<UpdatePanel> {
         _message = release == null ? '已是最新正式版' : '发现新版本 ${release.tag}';
       });
     } catch (_) {
-      if (mounted) setState(() => _message = '检查失败，请稍后重试');
+      if (mounted) setState(() => _message = '两个更新源都不可用，请稍后重试');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -62,7 +62,7 @@ class _UpdatePanelState extends State<UpdatePanel> {
     if (error is PlatformException && error.code == 'INVALID_APK') {
       return '安装包校验失败';
     }
-    return '更新失败，请重试';
+    return '更新失败，请检查网络后重试';
   }
 
   Future<void> _download() async {

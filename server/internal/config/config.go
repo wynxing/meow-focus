@@ -13,6 +13,7 @@ type Config struct {
 	TLSCertFile           string
 	TLSKeyFile            string
 	PasswordBlocklistFile string
+	UpdateMirrorDir       string
 }
 
 func Load() Config {
@@ -27,6 +28,7 @@ func Load() Config {
 		TLSCertFile:           getEnv("ACCOUNT_TLS_CERT_FILE", ""),
 		TLSKeyFile:            getEnv("ACCOUNT_TLS_KEY_FILE", ""),
 		PasswordBlocklistFile: getEnv("ACCOUNT_PASSWORD_BLOCKLIST_FILE", ""),
+		UpdateMirrorDir:       getEnv("MEOWFOCUS_UPDATE_DIR", ""),
 	}
 }
 
